@@ -47,19 +47,12 @@ def finite_seconds(value: str) -> float:
     return seconds
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--max-calls", type=lambda v: max(0, int(v)), default=120)
-    parser.add_argument(
-        "--budget-s",
-        type=finite_seconds,
-        default=600,
-        help="wall clock for the whole run",
-    )
-    args = parser.parse_args()
-    load_keys()
-    band = {}  # description -> [true positives, false positives, type]
-    for r in load("dev"):
+def build_band(records) -> dict:
+    """description -> [true positives, false positives, type] for every uncertain candidate in records.
+
+    Raises SystemExit, before any call, if a description holds its candidate's value or a 6-character piece of it."""
+    band = {}
+    for r in records:
         for s in _spans(r["text"], r["key"]):
             if s[3] >= HIGH:
                 continue
@@ -80,6 +73,21 @@ def main():
             )
             entry = band.setdefault(description, [0, 0, s[2]])
             entry[0 if tp else 1] += 1
+    return band
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--max-calls", type=lambda v: max(0, int(v)), default=120)
+    parser.add_argument(
+        "--budget-s",
+        type=finite_seconds,
+        default=600,
+        help="wall clock for the whole run",
+    )
+    args = parser.parse_args()
+    load_keys()
+    band = build_band(load("dev"))
     # Every description with a false positive first (what the scorer could clear), then true positives
     # round-robin across types, so each type's leak risk is measured.
     fps = sorted(d for d in band if band[d][1])

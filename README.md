@@ -151,7 +151,21 @@ Thresholds and allowlists were tuned on the dev split; the numbers below are the
 
 Lowest secret recall: entropy 0.954. False-redaction rate (share of negative records with any redaction, 21 categories): 0.012 (0.1.1: 0.519); the entropy detector alone: 0.0055. Below 0.95 precision or 0.90 recall: PERSON (precision 0.933, recall 0.765: first names outside the gazetteers, and companies named after people) and SECRET:entropy precision (0.904: random request and object IDs with no key nearby look exactly like secrets, so they land in the uncertain band and are redacted). Negatives include real standard-library lines, which name real authors; redacting those counts as a false redaction here.
 
-Scorer, live on 120 of 246 distinct dev-band descriptions (every one with a false positive, then CARD, PERSON, PHONE and SECRET:entropy true positives in turn; 0.19 s per call, 0 failures): at the 0.5 threshold it cleared 3 of 24 false positives and 0 of 115 true positives. It is cautious: it adds little precision and, on this sample, no leaks (`evals/results/scorer.json`).
+Scorer, live on 120 of 441 distinct dev-band descriptions (every one with a false positive, then CARD, PERSON, PHONE and SECRET:entropy true positives in turn; 0.18 s per call, 0 failures): at the 0.5 threshold it cleared 3 of 67 false positives and 0 of 64 true positives (`evals/results/scorer.json`). Its answer barely ranks the band: AUC 0.45 and 0.43 over two identical runs (SECRET:entropy about 0.5), and the runs differ by at most 0.05 per answer.
+
+A trial (`evals/sideq_trial.py`, rows in `evals/results/scorer_trial.jsonl.gz`) tested whether a fitted rule could clear more false positives with zero leaks, on 1286 band descriptions from dev and a separate scorer corpus (`evals/generate.py`, seeds 101-106), split by description into fit (261 false-positive, 608 true-positive) and held-out (121 and 296). Arms were chosen by 5-fold cross-validation inside fit and scored once on held-out and on a shifted set whose key names were written blind and frozen before any call: harmless ids under unseen names (50 false positives) and secrets, names, cards and phones under id-like names such as `order_ref` and `repo_slug` (70 true positives).
+
+| arm | held-out cleared | held-out leaks | shifted cleared | shifted leaks |
+|---|---|---|---|---|
+| today (one question, 0.5) | 4 of 121 | 0 of 296 | 23 of 50 | 8 of 70 |
+| cutoff per type | 39 | 1 | 50 | 42 |
+| local features, no call | 31 | 0 | 6 | 4 |
+| local features and key-name words, no call | 53 | 0 | 2 | 10 |
+| 8 side questions in the same request | 56 | 2 | 27 | 18 |
+| the one side question the rule used, alone | 51 | 0 | 25 | 16 |
+| side questions and local features | 50 | 2 | 17 | 16 |
+
+No arm met the adoption rule (zero leaks on held-out and on the shifted positives, and 15 points more false positives cleared than today), so the scorer is unchanged. The fitted rules learn that a key name naming an identifier means harmless, and a secret or card under such a name defeats that. Today's rule also cleared 8 of the 70 shifted positives: seven card numbers under `order_ref` or `transaction_label` and one token under `repo_slug`. 28.5% of the band's false-positive descriptions match a true positive's in everything but entropy and the masked first characters, so no description-only rule can clear them without a leak.
 
 Latency on Python 3.14.10 (arm64): p50 12.8 µs and p99 90.3 µs per cell under 200 characters; p50 410.1 µs and p99 1110.3 µs per KB; a 10k-cell batch (95% clean cells) in 0.137 s (73165 cells/s). Adversarial 10-16 KB cells stay under 0.5 s (tests). inconnu 0.1.1 took 0.79 ms per record on the same data. The real-code negatives come from the running interpreter's standard library, so results carry the data hash and Python version they were made with.
 

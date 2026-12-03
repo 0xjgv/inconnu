@@ -1,27 +1,27 @@
 {
  "summary": {
-  "descriptions_in_band": 246,
+  "descriptions_in_band": 441,
   "scored": 120,
-  "seconds_per_call": 0.19,
+  "seconds_per_call": 0.18,
   "failed_calls": 0,
   "by_threshold": {
    "0.3": {
     "true_positives_cleared (leaks)": 0,
-    "false_positives_cleared": 0,
-    "true_positives_scored": 115,
-    "false_positives_scored": 24
+    "false_positives_cleared": 1,
+    "true_positives_scored": 64,
+    "false_positives_scored": 67
    },
    "0.5": {
     "true_positives_cleared (leaks)": 0,
     "false_positives_cleared": 3,
-    "true_positives_scored": 115,
-    "false_positives_scored": 24
+    "true_positives_scored": 64,
+    "false_positives_scored": 67
    },
    "0.7": {
     "true_positives_cleared (leaks)": 0,
     "false_positives_cleared": 3,
-    "true_positives_scored": 115,
-    "false_positives_scored": 24
+    "true_positives_scored": 64,
+    "false_positives_scored": 67
    }
   }
  },
@@ -30,43 +30,163 @@
    "type": "CARD",
    "tp": 0,
    "fp": 1,
-   "p": 0.3
+   "p": 0.27
   },
   {
    "type": "CARD",
    "tp": 0,
    "fp": 1,
-   "p": 0.72
+   "p": 0.75
   },
   {
    "type": "CARD",
    "tp": 0,
    "fp": 1,
-   "p": 0.74
+   "p": 0.75
   },
   {
    "type": "CARD",
    "tp": 0,
    "fp": 2,
-   "p": 0.43
+   "p": 0.41
   },
   {
    "type": "PERSON",
    "tp": 0,
    "fp": 5,
-   "p": 0.81
+   "p": 0.8
   },
   {
    "type": "PERSON",
    "tp": 0,
    "fp": 4,
-   "p": 0.81
+   "p": 0.82
   },
   {
    "type": "PERSON",
    "tp": 0,
    "fp": 1,
    "p": 0.82
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.83
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.82
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.83
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.84
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.84
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.83
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.85
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.85
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.84
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.86
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.85
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.85
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 1,
+   "fp": 1,
+   "p": 0.85
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.86
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 2,
+   "p": 0.85
   },
   {
    "type": "SECRET:entropy",
@@ -96,24 +216,6 @@
    "type": "SECRET:entropy",
    "tp": 0,
    "fp": 1,
-   "p": 0.86
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 0,
-   "fp": 1,
-   "p": 0.86
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 0,
-   "fp": 1,
-   "p": 0.86
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 0,
-   "fp": 1,
    "p": 0.8
   },
   {
@@ -121,6 +223,156 @@
    "tp": 0,
    "fp": 1,
    "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.77
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.84
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.85
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.85
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.85
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.86
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.85
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.86
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.85
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.88
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.85
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.86
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.86
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.86
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.87
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 0,
+   "fp": 1,
+   "p": 0.86
   },
   {
    "type": "CARD",
@@ -132,127 +384,7 @@
    "type": "PERSON",
    "tp": 1,
    "fp": 0,
-   "p": 0.8
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.87
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.83
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.7
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.94
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.85
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.75
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.92
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.85
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.77
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PHONE",
-   "tp": 2,
-   "fp": 0,
-   "p": 0.92
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.85
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.74
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.94
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.86
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.78
-  },
-  {
-   "type": "PERSON",
-   "tp": 3,
-   "fp": 0,
-   "p": 0.81
+   "p": 0.82
   },
   {
    "type": "PHONE",
@@ -264,55 +396,7 @@
    "type": "SECRET:entropy",
    "tp": 1,
    "fp": 0,
-   "p": 0.86
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.78
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.93
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.87
-  },
-  {
-   "type": "CARD",
-   "tp": 2,
-   "fp": 0,
-   "p": 0.78
-  },
-  {
-   "type": "PERSON",
-   "tp": 4,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.94
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.85
+   "p": 0.84
   },
   {
    "type": "CARD",
@@ -324,30 +408,6 @@
    "type": "PERSON",
    "tp": 1,
    "fp": 0,
-   "p": 0.82
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.89
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.87
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.75
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
    "p": 0.81
   },
   {
@@ -355,222 +415,6 @@
    "tp": 1,
    "fp": 0,
    "p": 0.93
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.87
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.76
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.84
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.92
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.91
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.75
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.91
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.87
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.92
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.87
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.79
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.8
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.93
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.86
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.76
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.82
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.93
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.86
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.79
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.82
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.91
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.91
-  },
-  {
-   "type": "CARD",
-   "tp": 2,
-   "fp": 0,
-   "p": 0.75
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.93
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.87
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.94
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.86
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.8
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.8
-  },
-  {
-   "type": "PHONE",
-   "tp": 2,
-   "fp": 0,
-   "p": 0.94
   },
   {
    "type": "SECRET:entropy",
@@ -582,13 +426,277 @@
    "type": "CARD",
    "tp": 1,
    "fp": 0,
+   "p": 0.78
+  },
+  {
+   "type": "PERSON",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.81
+  },
+  {
+   "type": "PHONE",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.93
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.84
+  },
+  {
+   "type": "CARD",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.77
+  },
+  {
+   "type": "PERSON",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.8
+  },
+  {
+   "type": "PHONE",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.93
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.84
+  },
+  {
+   "type": "CARD",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.72
+  },
+  {
+   "type": "PERSON",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.82
+  },
+  {
+   "type": "PHONE",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.94
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.84
+  },
+  {
+   "type": "CARD",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.76
+  },
+  {
+   "type": "PERSON",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.81
+  },
+  {
+   "type": "PHONE",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.89
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.85
+  },
+  {
+   "type": "CARD",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.77
+  },
+  {
+   "type": "PERSON",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.8
+  },
+  {
+   "type": "PHONE",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.94
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.85
+  },
+  {
+   "type": "CARD",
+   "tp": 2,
+   "fp": 0,
+   "p": 0.75
+  },
+  {
+   "type": "PERSON",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.81
+  },
+  {
+   "type": "PHONE",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.94
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.87
+  },
+  {
+   "type": "CARD",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.76
+  },
+  {
+   "type": "PERSON",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.82
+  },
+  {
+   "type": "PHONE",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.88
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.86
+  },
+  {
+   "type": "CARD",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.76
+  },
+  {
+   "type": "PERSON",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.8
+  },
+  {
+   "type": "PHONE",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.93
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.87
+  },
+  {
+   "type": "CARD",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.75
+  },
+  {
+   "type": "PERSON",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.82
+  },
+  {
+   "type": "PHONE",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.92
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.87
+  },
+  {
+   "type": "CARD",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.77
+  },
+  {
+   "type": "PERSON",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.82
+  },
+  {
+   "type": "PHONE",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.9
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.87
+  },
+  {
+   "type": "CARD",
+   "tp": 1,
+   "fp": 0,
    "p": 0.79
   },
   {
    "type": "PERSON",
-   "tp": 2,
+   "tp": 1,
    "fp": 0,
    "p": 0.8
+  },
+  {
+   "type": "PHONE",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.93
+  },
+  {
+   "type": "SECRET:entropy",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.87
+  },
+  {
+   "type": "CARD",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.8
+  },
+  {
+   "type": "PERSON",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.81
   },
   {
    "type": "PHONE",
@@ -612,139 +720,31 @@
    "type": "PERSON",
    "tp": 1,
    "fp": 0,
-   "p": 0.8
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.92
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.91
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
    "p": 0.81
   },
   {
    "type": "PHONE",
    "tp": 1,
    "fp": 0,
-   "p": 0.9
+   "p": 0.94
   },
   {
    "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.85
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.85
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.81
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.91
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.85
-  },
-  {
-   "type": "CARD",
    "tp": 1,
    "fp": 0,
    "p": 0.84
+  },
+  {
+   "type": "CARD",
+   "tp": 1,
+   "fp": 0,
+   "p": 0.8
   },
   {
    "type": "PERSON",
    "tp": 1,
    "fp": 0,
    "p": 0.82
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.92
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.87
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.84
-  },
-  {
-   "type": "PERSON",
-   "tp": 2,
-   "fp": 0,
-   "p": 0.8
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.9
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.91
-  },
-  {
-   "type": "CARD",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.85
-  },
-  {
-   "type": "PERSON",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.8
-  },
-  {
-   "type": "PHONE",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.89
-  },
-  {
-   "type": "SECRET:entropy",
-   "tp": 1,
-   "fp": 0,
-   "p": 0.87
   }
  ]
 }
