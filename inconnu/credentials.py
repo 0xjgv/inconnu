@@ -203,7 +203,7 @@ def value_confidence(value: str, quoted: bool, code_assignment: bool = False) ->
     if re.fullmatch(r"[A-Za-z_]+", value):
         if secret_key(value):
             return 0.0  # passwd = passwd + ...: the variable itself, not a literal
-        return 0.5  # a bare word (PASSWORD=hunter, id-token: write, password=access): uncertain, redacted unless a Scorer clears it
+        return 0.5  # a bare word (PASSWORD=hunter, id-token: write, password=access): uncertain, still redacted
     return 0.9 if len(value) >= 4 else 0.5
 
 

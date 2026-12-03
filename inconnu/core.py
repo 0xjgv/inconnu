@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 from . import credentials, entropy, markdown, person, pii
-from .scorer import Scorer, describe
 
-# Thresholds come from evals/: below LOW a candidate is dropped, at or above HIGH it is redacted,
-# and in between it is redacted unless a Scorer says it may stay (fail closed).
-LOW, HIGH = 0.5, 0.8
+# Below LOW a candidate is dropped; at or above it, it is redacted. The threshold comes from evals/.
+LOW = 0.5
 DETECTORS = (pii.find, credentials.find, person.find, entropy.find)
 MIN_LENGTH = 5  # shorter unkeyed cells cannot hold any detected type ("Dr Li" is 5)
 
@@ -56,7 +54,7 @@ def _apply(text: str, spans: list[tuple]) -> str:
 
 
 def redact_batch(
-    cells: list[str], keys: list[str | None] | None = None, scorer: Scorer | None = None
+    cells: list[str], keys: list[str | None] | None = None
 ) -> list[tuple[str, list[dict]]]:
     """Redact many short texts, such as the cells of a query result; keys are their column names.
 
@@ -65,22 +63,6 @@ def redact_batch(
     """
     keys = [None] * len(cells) if keys is None else keys
     found = [_spans(text, key) for text, key in zip(cells, keys, strict=True)]
-    if scorer is not None:
-        band = [
-            (i, j)
-            for i, spans in enumerate(found)
-            for j, s in enumerate(spans)
-            if s[3] < HIGH
-        ]
-        if band:
-            keep = scorer.keep(
-                [describe(cells[i], *found[i][j][:3], keys[i]) for i, j in band]
-            )
-            cleared = {b for b, k in zip(band, keep) if k}
-            found = [
-                [s for j, s in enumerate(spans) if (i, j) not in cleared]
-                for i, spans in enumerate(found)
-            ]
     return [
         (
             _apply(text, spans),
@@ -99,14 +81,12 @@ def redact_batch(
     ]
 
 
-def redact(
-    text: str, key: str | None = None, scorer: Scorer | None = None
-) -> tuple[str, list[dict]]:
+def redact(text: str, key: str | None = None) -> tuple[str, list[dict]]:
     """Return (redacted_text, findings). key is the column or JSON key the text came from, if any."""
-    return redact_batch([text], [key], scorer)[0]
+    return redact_batch([text], [key])[0]
 
 
-def redact_json(data, scorer: Scorer | None = None):
+def redact_json(data):
     """Redact every string, integer and dict key in a JSON value; dict keys and column names give context.
 
     A dict with "rows" (lists) and "cols" or "columns" (names or {"name": ...}) gives each row cell its column name.
@@ -168,7 +148,7 @@ def redact_json(data, scorer: Scorer | None = None):
         return node
 
     walk(data, None, collect)
-    results = iter(redact_batch(cells, keys, scorer))
+    results = iter(redact_batch(cells, keys))
 
     def replace(node, key):
         redacted, findings = next(results)

@@ -65,11 +65,10 @@ wheel to PyPI. `make install-cli` installs the current checkout as the global `i
 
 ## API
 
-- `redact(text, key=None, scorer=None) -> (redacted_text, findings)`. `key` is the column or JSON key the text came
+- `redact(text, key=None) -> (redacted_text, findings)`. `key` is the column or JSON key the text came
   from; it lets a value be judged by its column (a `password` cell, a `phone` cell, a `request_id` cell).
-- `redact_batch(cells, keys=None, scorer=None)` redacts many short texts, such as the cells of a query result, and
-  asks the scorer (if any) once per distinct uncertain shape.
-- `redact_json(data, scorer=None)` redacts every string, integer, integral float and dict key in a JSON value,
+- `redact_batch(cells, keys=None)` redacts many short texts, such as the cells of a query result.
+- `redact_json(data)` redacts every string, integer, integral float and dict key in a JSON value,
   keeping its structure. Dict keys are the context for their values. A dict with `rows` (lists) and `cols` or
   `columns` (names, or objects with a `name`) gives each cell its column name. Two keys that redact to the same
   placeholder become `[EMAIL]` and `[EMAIL] (2)`.
@@ -108,31 +107,18 @@ digests (`sha256:`, `sha512-`), data URIs, public SSH keys, base64-encoded sente
 and values under ID-like keys (`request_id`, `etag`, `checksum`). Company names are not redacted on purpose; names of
 companies that are also person names (Morgan Stanley) can be.
 
-## Confidence and the optional scorer
+## Confidence
 
-Every candidate gets a confidence. Below 0.5 it is dropped; at 0.8 or above it is redacted. In between (a bare
-word under `PASSWORD=`, a random token with no key nearby, a 16-digit run that passes Luhn, a name with an unknown
-first name) it is redacted unless a `Scorer` says it may stay.
-
-```python
-from inconnu import Scorer, redact
-
-redact(text, scorer=Scorer())  # or: INCONNU_SCORER=1 inconnu ...
-```
-
-The scorer is off by default. It asks a System One `noul` question over the provider chain used by
-[s1r](https://github.com/0xjgv/s1r): TypeSafe Jev, then OpenRouter, then Respan (keys `TYPESAFE_API_KEY`,
-`OPENROUTER_API_KEY`, `RESPAN_API_KEY`), 8 s per request and an 8 s budget per batch; an answer that arrives after the budget is discarded (a read can block up to one request timeout). It fails closed: an error, a
-timeout, a missing key or a spent budget means redact. It never sends a value: only the type, length, character
-classes, entropy, a masked shape (`(999) 999-9999`, or the first four characters as `Aa9-` for secrets) and the key
-or column name.
+Every candidate gets a confidence, reported in its finding. Below 0.5 it is dropped; at 0.5 or above it is redacted.
+Low-confidence candidates (a bare word under `PASSWORD=`, a random token with no key nearby, a 16-digit run that
+passes Luhn, a name with an unknown first name) are redacted too.
 
 ## Evals
 
 `make eval` generates labeled data (synthetic positives for every type; negatives shaped like Corgea data plus real
 standard-library and `uv.lock` lines), scores inconnu, detect-secrets and a regex-only phone detector, prints the
 tables and writes `evals/results/`. `make eval-baseline` adds inconnu 0.1.1 and raw spaCy `en_core_web_sm` PERSON
-entities, run in their own venv. `make eval-scorer` checks the scorer live on the dev split (at most 120 calls).
+entities, run in their own venv.
 Thresholds and allowlists were tuned on the dev split; the numbers below are the held-out test split
 (`evals/results/test.md`).
 
@@ -149,25 +135,7 @@ Thresholds and allowlists were tuned on the dev split; the numbers below are the
 | SECRET (21 kinds, n=1370) | 0.976 | 0.990 | - | 0.239 (any label) |
 | SECRET, detect-secrets 1.5 | 0.695 | 0.454 | | |
 
-Lowest secret recall: entropy 0.954. False-redaction rate (share of negative records with any redaction, 21 categories): 0.012 (0.1.1: 0.519); the entropy detector alone: 0.0055. Below 0.95 precision or 0.90 recall: PERSON (precision 0.933, recall 0.765: first names outside the gazetteers, and companies named after people) and SECRET:entropy precision (0.904: random request and object IDs with no key nearby look exactly like secrets, so they land in the uncertain band and are redacted). Negatives include real standard-library lines, which name real authors; redacting those counts as a false redaction here.
-
-Scorer, live on 120 of 441 distinct dev-band descriptions (every one with a false positive, then CARD, PERSON, PHONE and SECRET:entropy true positives in turn; 0.18 s per call, 0 failures): at the 0.5 threshold it cleared 3 of 67 false positives and 0 of 64 true positives (`evals/results/scorer.json`). Its answer barely ranks the band: AUC 0.45 on this run (SECRET:entropy 0.54); a second identical run gave 0.43, with every answer within 0.05.
-
-A trial (`evals/sideq_trial.py`, rows in `evals/results/scorer_trial.jsonl.gz`) tested whether a fitted rule could clear more false positives with zero leaks, on 1286 band descriptions from dev and a separate scorer corpus (`evals/generate.py`, seeds 101-106), split by description into fit (261 false-positive, 608 true-positive) and held-out (121 and 296). Arms were chosen by 5-fold cross-validation inside fit and scored once on held-out and on a shifted set whose key names were written blind and frozen before any call: harmless ids under unseen names (50 false positives) and secrets, names, cards and phones under id-like names such as `order_ref` and `repo_slug` (70 true positives).
-
-| arm | held-out cleared | held-out leaks | shifted cleared | shifted leaks |
-|---|---|---|---|---|
-| today (one question, 0.5) | 4 of 121 | 0 of 296 | 23 of 50 | 8 of 70 |
-| cutoff per type | 39 | 1 | 50 | 42 |
-| local features, no call | 31 | 0 | 6 | 4 |
-| local features and key-name words, no call | 53 | 0 | 2 | 10 |
-| 8 side questions in the same request | 56 | 2 | 27 | 18 |
-| the one side question the rule used, alone | 51 | 0 | 25 | 16 |
-| side questions and local features | 50 | 2 | 17 | 16 |
-
-No arm met the adoption rule (zero leaks on held-out and on the shifted positives, and 15 points more false positives cleared than today), so the scorer is unchanged. The fitted rules learn that a key name naming an identifier means harmless, and a secret or card under such a name defeats that. A key name cannot show whether holding the value grants access: the same opaque value is harmless under `cursor` in one schema and a bearer credential in another. Today's rule also cleared 8 of the 70 shifted positives (answers 0.30 to 0.49): seven card numbers under `order_ref` or `transaction_label` and one token under `repo_slug`. 28.5% of the band's false-positive descriptions match a true positive's in everything but entropy and the masked first characters, so no description-only rule can clear them without a leak.
-
-Limits: the side questions, and the one asked alone, were chosen from all of fit, so cross-validation only explored. Zero leaks in 296 held-out true positives bounds the leak rate at 1.0% (95%), which cannot rule out a 1% rate. 325 of 417 held-out descriptions match a fit description once entropy and the masked first characters are dropped. True positives were sampled as a sorted prefix per type (484 of 1591 sensitive SECRET:entropy descriptions).
+Lowest secret recall: entropy 0.954. False-redaction rate (share of negative records with any redaction, 21 categories): 0.012 (0.1.1: 0.519); the entropy detector alone: 0.0055. Below 0.95 precision or 0.90 recall: PERSON (precision 0.933, recall 0.765: first names outside the gazetteers, and companies named after people) and SECRET:entropy precision (0.904: random request and object IDs with no key nearby look exactly like secrets, so they are redacted). Negatives include real standard-library lines, which name real authors; redacting those counts as a false redaction here.
 
 Latency on Python 3.14.10 (arm64): p50 12.8 µs and p99 90.3 µs per cell under 200 characters; p50 410.1 µs and p99 1110.3 µs per KB; a 10k-cell batch (95% clean cells) in 0.137 s (73165 cells/s). Adversarial 10-16 KB cells stay under 0.5 s (tests). inconnu 0.1.1 took 0.79 ms per record on the same data. The real-code negatives come from the running interpreter's standard library, so results carry the data hash and Python version they were made with.
 

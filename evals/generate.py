@@ -5,8 +5,7 @@ gitleaks rule set (https://github.com/gitleaks/gitleaks/blob/master/config/gitle
 plugins (https://github.com/Yelp/detect-secrets/tree/master/detect_secrets/plugins). Values are generated at run
 time and never committed, so no secret-shaped string lands in git.
 
-Usage: python evals/generate.py  (writes evals/data/{dev,test}.jsonl; dev tunes thresholds, test reports them;
-evals/data/scorer.jsonl is band data for the optional scorer only)
+Usage: python evals/generate.py  (writes evals/data/{dev,test}.jsonl; dev tunes thresholds, test reports them)
 """
 
 from __future__ import annotations
@@ -931,80 +930,6 @@ class Gen:
                 key="jobs.traceId",
             )
 
-    def harmless_ids(self, n: int):
-        """Random-looking identifiers that are not secrets, beside unkeyed random secrets of the same alphabets."""
-        crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-        shapes = (
-            lambda: self.s(crockford, 26),  # ULID
-            lambda: self.s(B62, 27),  # KSUID
-            lambda: self.s(B64URL, 21),  # nanoid
-            lambda: "-" + self.s(B64URL, 19),  # Firebase push id
-            lambda: self.s(B64URL, 22),  # base64url UUID
-            lambda: self.s(B62, self.r.randint(20, 40)),  # request or object id
-        )
-        keys = (
-            None,
-            "cursor",
-            "ref",
-            "next",
-            "handle",
-            "slug",
-            "upload",
-            "asset",
-            "build",
-            "shortcode",
-        )
-        contexts = (
-            "{v}",
-            "ref: {v}",
-            "next={v}",
-            '{{"cursor": "{v}"}}',
-            "GET /files/{v} 200",
-        )
-        for _ in range(n):
-            value = self.r.choice(shapes)()
-            self.add(
-                "neg:scorer:harmless-id",
-                self.r.choice(contexts),
-                value,
-                key=self.r.choice(keys),
-            )
-            secret = self.r.choice((B62, B64, B64URL))
-            self.add(
-                "pos:scorer:unkeyed-secret",
-                self.r.choice(("{v}", "using {v} now", "value ({v})")),
-                self.s(secret, self.r.choice((32, 40, 43, 48))),
-                "SECRET",
-                "entropy",
-            )
-
-    def shifted_keys(self, harmless: int, adversarial: int):
-        """Key names from fixtures/scorer_shift_keys.json, frozen before any scorer call: harmless random ids under
-        names unseen by harmless_ids, and secrets or personal data under id-like names; values per name."""
-        keys = json.loads((ROOT / "fixtures" / "scorer_shift_keys.json").read_text())
-        values = {
-            "SECRET": lambda: self.s(
-                self.r.choice((B62, B64URL)), self.r.choice((24, 32, 40))
-            ),
-            "PERSON": lambda: (
-                self.faker().first_name() + " " + self.faker().last_name()
-            ),
-            "CARD": lambda: self.en.credit_card_number(),
-            "PHONE": lambda: self.faker().phone_number(),
-        }
-        for _ in range(harmless):
-            for name in keys["harmless"]:
-                value = self.s(self.r.choice((B62, B64URL)), self.r.randint(20, 40))
-                self.add("neg:shift:harmless-id", "{v}", value, key=name)
-                self.add("neg:shift:harmless-id", f'{{"{name}": "{{v}}"}}', value)
-        for _ in range(adversarial):
-            for name, label in keys["adversarial"]:
-                value = values[label]()
-                self.add("pos:shift:id-like-key", "{v}", value, label, key=name)
-                self.add(
-                    "pos:shift:id-like-key", f'{{"{name}": "{{v}}"}}', value, label
-                )
-
     def identifier(self) -> str:
         words = [self.r.choice(WORDS) for _ in range(self.r.randint(2, 5))]
         style = self.r.choice(["snake", "camel", "pascal", "kebab", "const"])
@@ -1425,27 +1350,5 @@ def main(splits=(("dev", 1), ("test", 2)), output_dir=ROOT / "data"):
         print(f"{split}: {len(g.records)} records")
 
 
-def scorer_corpus(output_dir=ROOT / "data", seeds=range(101, 107)):
-    """Uncertain-band data for the optional scorer, on seeds no detector split uses."""
-    g = Gen(seeds[0])
-    for seed in seeds:
-        part = Gen(seed)
-        part.pii(150)
-        part.persons(300)
-        part.secrets(40)
-        part.negatives(200)
-        part.context_ids(80)
-        part.dev_random_segments(100)
-        part.harmless_ids(200)
-        g.records.extend(part.records)
-    g.write(output_dir / "scorer.jsonl")
-    print(f"scorer: {len(g.records)} records")
-    shift = Gen(seeds[-1] + 100)
-    shift.shifted_keys(10, 3)
-    shift.write(output_dir / "scorer_shift.jsonl")
-    print(f"scorer_shift: {len(shift.records)} records")
-
-
 if __name__ == "__main__":
     main()
-    scorer_corpus()

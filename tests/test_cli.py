@@ -47,13 +47,6 @@ def test_unreadable_input_fails_closed():
     assert b"jane.doe" not in result.stderr
 
 
-def test_scorer_flag_without_keys_redacts_the_band():
-    env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}
-    result = run(["--scorer"], "PASSWORD=hunter\n", env=env)
-    assert result.returncode == 0
-    assert result.stdout == "PASSWORD=[SECRET:generic]\n"
-
-
 def test_json_mode_rejects_nan_output():
     result = run(["--json"], '{"x": NaN}')
     assert result.returncode == 1
