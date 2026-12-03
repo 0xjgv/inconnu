@@ -9,7 +9,7 @@ Removed (breaking)
   stored under reference-like keys such as `order_ref` it cleared 8 (7 cards, 1 token), so a model reading a masked
   description cannot judge that a value is safe to leave.
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-11-19)
 
 A rewrite as a one-way PII and secrets redactor for query results that reach AI agents. Breaking.
 
