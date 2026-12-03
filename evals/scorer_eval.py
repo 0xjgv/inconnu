@@ -16,7 +16,7 @@ import os
 import time
 from pathlib import Path
 
-from run import family, load
+from run import load
 
 from inconnu.core import HIGH, _spans
 from inconnu.scorer import Scorer, describe
@@ -67,10 +67,8 @@ def build_band(records) -> dict:
                 raise SystemExit(
                     "a raw candidate value reached a payload; no call made"
                 )
-            tp = any(
-                s[0] < g["end"] and g["start"] < s[1] and family(s[2]) == g["type"]
-                for g in r["spans"]
-            )
+            # Clearing unredacts the whole merged span, so any gold character inside it leaks.
+            tp = any(s[0] < g["end"] and g["start"] < s[1] for g in r["spans"])
             entry = band.setdefault(description, [0, 0, s[2]])
             entry[0 if tp else 1] += 1
     return band

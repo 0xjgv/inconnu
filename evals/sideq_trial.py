@@ -168,28 +168,23 @@ def band() -> None:
 
 
 def shift() -> None:
-    """Add every description of the shifted-key corpus as its own split; recompute every row's local features."""
+    """Add every description of the shifted-key corpus as its own split, with the shift corpus's own labels."""
     rows, payloads = read(), json.loads(DESCRIPTIONS.read_text())
-    rows = [
-        {**r, "local": features(payloads[r["id"]])}
-        for r in rows
-        if r["split"] != "shift"
-    ]
+    rows = [r for r in rows if r["split"] != "shift"]
     descriptions = build_band(load("scorer_shift"))
     for d, (tp, fp, kind) in sorted(descriptions.items()):
         digest = hashlib.sha256(d.encode()).hexdigest()[:16]
-        if not any(r["id"] == digest for r in rows):
-            payloads[digest] = d
-            rows.append(
-                {
-                    "id": digest,
-                    "split": "shift",
-                    "type": kind,
-                    "tp": tp,
-                    "fp": fp,
-                    "local": features(d),
-                }
-            )
+        payloads[digest] = d
+        rows.append(
+            {
+                "id": digest,
+                "split": "shift",
+                "type": kind,
+                "tp": tp,
+                "fp": fp,
+                "local": features(d),
+            }
+        )
     DESCRIPTIONS.write_text(json.dumps(payloads))
     write(rows)
     print(json.dumps(counts(rows), indent=1))
@@ -313,8 +308,8 @@ def score(split: str) -> None:
 
     todo = [r for r in rows if r["split"] == split]
     with ThreadPoolExecutor(4) as pool:
-        done = {r["id"]: r for r in pool.map(one, todo)}
-    write([done.get(r["id"], r) for r in rows])
+        done = {(r["split"], r["id"]): r for r in pool.map(one, todo)}
+    write([done.get((r["split"], r["id"]), r) for r in rows])
     failed = sum(
         1
         for r in done.values()
