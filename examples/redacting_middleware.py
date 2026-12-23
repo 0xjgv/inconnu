@@ -24,7 +24,7 @@ def redacting(run_query, audit):
             result = {"error": str(exc)}
         try:
             # Drivers return dates, bytes and decimals, which redact_json would leave alone.
-            result = json.loads(json.dumps(result, default=str))
+            result = json.loads(json.dumps(result, default=str, allow_nan=False))
             safe = redact_json(result)
             # A quoted name such as 'Jane%' has no column to judge it by, so mask all quoted text.
             safe_sql = redact(QUOTED.sub("?", sql))[0]
@@ -68,6 +68,8 @@ def demo_database():
             ),
         ],
     )
+    db.commit()
+    db.execute("PRAGMA query_only = ON")
 
     def run_query(sql):
         cursor = db.execute(sql)

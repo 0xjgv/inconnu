@@ -2,21 +2,22 @@ import json
 
 from examples import redacting_middleware as example
 
-RAW = ("Jane", "Doe", "example.org", "415-555")
+RAW = ("Jane", "Doe", "John", "Smith", "example.org", "415-555")
 
 
 def test_only_redacted_data_reaches_the_caller_and_the_audit_log():
     log = []
     query = example.redacting(example.demo_database(), log.append)
 
-    rows = query("SELECT * FROM patients WHERE email = 'jane.doe@example.org'")
+    rows = query("SELECT * FROM patients")
     failed = query("SELECT * FROM 'jane.doe@example.org'")
     query("SELECT name FROM patients WHERE name LIKE 'Jane%'")
 
     assert rows["rows"] == [
-        [1, "[PERSON]", "[EMAIL]", "[PHONE]", "gold", "Prefers mornings"]
+        [1, "[PERSON]", "[EMAIL]", "[PHONE]", "gold", "Prefers mornings"],
+        [2, "[PERSON]", "[EMAIL]", None, "basic", "Call back on [PHONE]"],
     ]
-    assert rows["hidden"] == {"name": 1, "email": 1, "phone": 1}
+    assert rows["hidden"] == {"name": 2, "email": 2, "phone": 1, "note": 1}
     assert failed == {"error": "no such table: [EMAIL]", "hidden": {}}
     assert [entry["status"] for entry in log] == ["ok", "error", "ok"]
     assert log[2]["sql"] == "SELECT name FROM patients WHERE name LIKE ?"
