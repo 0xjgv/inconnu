@@ -88,6 +88,21 @@ Text mode uses labels such as `Phone:` and `Passphrase:` as context. It also use
 to redact phone, contact, and credential cells while preserving the table. Label short passphrases explicitly so
 the redactor can distinguish them from ordinary words.
 
+## Use as middleware
+
+Put inconnu between a sensitive data store and whoever reads the results: an AI agent, an analyst or a support tool.
+[examples/redacting_middleware.py](examples/redacting_middleware.py) wraps a query function over a synthetic patients
+table. Run it with `uv run python examples/redacting_middleware.py`.
+
+- Rows and database errors leave through the same redacted path. An error message can quote a row.
+- If redaction fails, the caller gets an error and no data.
+- Column names go in with the rows, so each cell is judged by its column.
+- The caller learns how many cells were hidden in each column, and can aggregate or drop those columns.
+- The audit log holds those counts and the redacted SQL, not the rows.
+
+The middleware hides the types listed under [Placeholders](#placeholders). It does not look for dates of birth,
+street addresses or diagnoses, and it does not limit which rows a caller can query. Keep database permissions in place.
+
 ## Placeholders
 
 | Placeholder | Detects |
