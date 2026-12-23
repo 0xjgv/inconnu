@@ -165,7 +165,7 @@ class HardGen:
         cat = "pos:hard:connection-strings"
         for _ in range(n):
             pw = self.s(B62, 16)
-            case = self.r.randrange(5)
+            case = self.r.randrange(6)
             if case == 0:
                 self.add_sub(
                     cat,
@@ -198,6 +198,15 @@ class HardGen:
                     pw,
                     "SECRET",
                     "url-query",
+                )
+            elif case == 4:
+                raw_pw = f"{self.s(B62, 6)}@{self.s(B62, 6)}/{self.s(B62, 4)}"
+                self.add_sub(
+                    cat,
+                    "postgresql://app:{v}@db.internal:5432/app",
+                    raw_pw,
+                    "SECRET",
+                    "url-password",
                 )
             else:
                 encoded_pw = f"{self.s(B62, 6)}%40{self.s(B62, 6)}%2F{self.s(B62, 4)}"

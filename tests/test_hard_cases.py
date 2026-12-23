@@ -1,6 +1,10 @@
 """Sanity and determinism tests for the hard real-world stress eval suite."""
 
-from evals import hard_cases
+import pytest
+
+pytest.importorskip("faker")
+
+from evals import hard_cases  # noqa: E402
 
 
 def test_hard_cases_is_deterministic_and_well_formed():
