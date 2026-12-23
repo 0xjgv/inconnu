@@ -8,10 +8,8 @@ from . import credentials, entropy, markdown, person, pii
 LOW = 0.5
 DETECTORS = (pii.find, credentials.find, person.find, entropy.find)
 MIN_LENGTH = 5  # shorter unkeyed cells cannot hold any detected type ("Dr Li" is 5)
-ARRAY = (
-    list,
-    tuple,
-)  # json.dumps writes both as arrays; database drivers return rows as tuples
+# json.dumps writes both as arrays; database drivers return rows as tuples.
+ARRAY = (list, tuple)
 
 
 def _spans(text: str, key: str | None) -> list[tuple]:
