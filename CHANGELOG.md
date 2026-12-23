@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## Unreleased
+
+Removed (breaking)
+- The optional `Scorer`, the `scorer` parameter of `redact()`, `redact_batch()` and `redact_json()`, the CLI's
+  `--scorer` flag and `INCONNU_SCORER`: every candidate at confidence 0.5 or above is now redacted, as it was with the
+  scorer off. Its live answers barely ranked the uncertain band, and of 70 cards, tokens, names and phone numbers
+  stored under reference-like keys such as `order_ref` it cleared 8 (7 cards, 1 token), so a model reading a masked
+  description cannot judge that a value is safe to leave.
+
+## 0.2.0 (2026-11-19)
 
 A rewrite as a one-way PII and secrets redactor for query results that reach AI agents. Breaking.
 

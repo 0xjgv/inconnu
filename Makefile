@@ -2,7 +2,7 @@ BUMP ?= patch
 SCORE_PYTHON ?= uv run --group eval python
 export LABEL REASON
 
-.PHONY: score scoreboard scoreboard-holdout help install install-cli test lint format package release eval eval-baseline eval-scorer
+.PHONY: score scoreboard scoreboard-holdout help install install-cli test lint format package release eval eval-baseline
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -42,10 +42,6 @@ eval-baseline: ## eval, plus inconnu 0.1.1 and spaCy en_core_web_sm predictions 
 		evals/.baseline-venv/bin/inconnu-download en)
 	evals/.baseline-venv/bin/python evals/baseline.py dev test
 	uv run --group eval python evals/run.py
-
-eval-scorer: ## Live scorer check on the dev band (needs provider keys; at most 120 calls)
-	uv run --group eval python evals/generate.py
-	cd evals && uv run --group eval python scorer_eval.py --max-calls 120
 
 score: ## Print dev cost, normalized score, gates and leaks per kind
 	$(SCORE_PYTHON) -m evals.scoreboard score

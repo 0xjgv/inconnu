@@ -1,6 +1,6 @@
 """inconnu: redact stdin to stdout. Text by default; --json redacts every string in a JSON document.
 
-    inconnu [--json] [--scorer] < input   redact
+    inconnu [--json] < input              redact
     inconnu update [VERSION]              install the latest release, or VERSION such as v0.2.0
     inconnu version                       print the installed version
 
@@ -19,7 +19,6 @@ from pathlib import Path
 
 from . import __version__, signature
 from .core import redact, redact_json
-from .scorer import Scorer
 
 
 def update(target: str) -> int:
@@ -69,16 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--json", action="store_true", help="input and output are JSON")
-    parser.add_argument(
-        "--scorer",
-        action="store_true",
-        help="ask a System One scorer about uncertain candidates "
-        "(also INCONNU_SCORER=1); needs TYPESAFE_API_KEY, OPENROUTER_API_KEY or RESPAN_API_KEY",
-    )
     args = parser.parse_args(argv)
-    scorer = (
-        Scorer() if args.scorer or os.environ.get("INCONNU_SCORER") == "1" else None
-    )
     try:
         data = sys.stdin.read()
         if args.json:
@@ -96,13 +86,11 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 2
             output = (
-                json.dumps(
-                    redact_json(document, scorer), ensure_ascii=False, allow_nan=False
-                )
+                json.dumps(redact_json(document), ensure_ascii=False, allow_nan=False)
                 + "\n"
             )
         else:
-            output = redact(data, scorer=scorer)[0]
+            output = redact(data)[0]
         sys.stdout.write(output)
         sys.stdout.flush()
     except Exception as exc:  # noqa: BLE001 fail closed: report the type only, never the input

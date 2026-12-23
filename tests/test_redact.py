@@ -459,7 +459,7 @@ def test_json_key_suffixes_respect_literal_keys():
             "password=access",
             {},
             "access",
-        ),  # a code word is still a candidate (uncertain band)
+        ),  # a code word is still a candidate (low confidence)
         ("x=q7Zp2Lk9Xv4Rt8Wm3Nb6Yc1Hd5Js0Gf", {}, "q7Zp2Lk9Xv4Rt8Wm3Nb6Yc1Hd5Js0Gf"),
         ("JOHN SMITH", {"key": "full_name"}, "SMITH"),
         ("maria gonzalez", {"key": "author"}, "gonzalez"),
@@ -570,3 +570,17 @@ def test_long_url_scan_does_not_retry_every_prefix():
     assert "violet47" not in redact(ports)[0]
     elapsed = time.process_time() - start
     assert elapsed < 2.0, f"{elapsed:.3f} CPU seconds"
+
+
+@pytest.mark.parametrize(
+    "key, value, placeholder",
+    [
+        ("order_ref", "4111111111111111", "[CARD]"),
+        ("transaction_label", "5555555555554444", "[CARD]"),
+        ("session_id", "Zq8xK2mP9vL4nR7tW1yB3cD6fG0hJ5sA", "[SECRET:entropy]"),
+    ],
+)
+def test_values_under_id_like_keys_are_redacted(key, value, placeholder):
+    """A key that names a reference does not make a card or a token safe to leave."""
+    assert redact(value, key)[0] == placeholder
+    assert redact_json({key: value}) == {key: placeholder}

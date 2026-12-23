@@ -1,7 +1,7 @@
 """Unknown secrets: long tokens whose characters look random for their charset.
 
 Hex needs a secret-like key nearby: on its own it is a hash, SHA or fingerprint. Without a key nearby a random
-token lands in the uncertain band (redacted unless a Scorer clears it). Thresholds come from evals/.
+token gets a lower confidence but is still redacted. Thresholds come from evals/.
 """
 
 from __future__ import annotations
@@ -202,7 +202,7 @@ def confidence(token: str, text: str, start: int, key: str | None) -> float:
             and _random_segment(token, text, randomness, wordiness)
             and not _encoded_text(token)
         ):
-            return 0.6  # the relaxed path stays in the scorer's uncertain band
+            return 0.6  # the relaxed path: lower confidence, still redacted
         return 0.0
     if _encoded_text(token):
         return 0.0
