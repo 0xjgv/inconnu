@@ -103,6 +103,9 @@ table. Run it with `uv run python examples/redacting_middleware.py`.
 The middleware hides the types listed under [Placeholders](#placeholders). It does not look for dates of birth,
 street addresses or diagnoses, and it does not limit which rows a caller can query. Keep database permissions in place.
 
+A coding agent can also run inconnu as a hook on its tool output. [examples/hooks](examples/hooks/README.md) shows the
+setup for Claude Code and Codex.
+
 ## Placeholders
 
 | Placeholder | Detects |
