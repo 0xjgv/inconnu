@@ -161,7 +161,9 @@ _JWE_HEADER_START = r"(?:e[wy3]|I[ACFH]|C[QSVXgiln]|D[QSVX])"
 _JWT_EW_RULE = re.compile(
     r"(?<![\w-])e[wy][A-Za-z0-9_-]+\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*(?![\w-])"
 )
-_JSON_OBJ_B64_DOT = re.compile(rf"{_JWE_HEADER_START}[A-Za-z0-9_-]{{8,}}\.")
+_JSON_OBJ_B64_DOT = re.compile(
+    rf"(?<![A-Za-z0-9_-]){_JWE_HEADER_START}[A-Za-z0-9_-]{{8,}}\."
+)
 JWE = re.compile(
     rf"(?<![\w.-])(?P<header>{_JWE_HEADER_START}[A-Za-z0-9_-]{{0,4094}})\.[A-Za-z0-9_-]*\."
     r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+(?![\w=-]|\.[\w.-])"

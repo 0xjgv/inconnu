@@ -61,7 +61,7 @@ TRAILING_PARTICLE = re.compile(
     r"|[ \t]+(?:van(?:\s+(?:de[nr]?|het|'t))?|de(?:\s+(?:la|los|las))?|ter|ten|den|der)(?=[ \t]*(?:[,.;:!?\r\n]|$)))"
 )
 CORP_SUFFIX = re.compile(
-    r"(?:,?[ \t]+)(?:S\.A\.R\.L\.|S\.A\.|S\.L\.|S\.r\.l\.|S\.p\.A\.|Sp\.\s*z\s*o\.o\.|GmbH|AG|KG|Ltd\.?|LLC|LLP|PLC|B\.V\.|N\.V\.|Inc\.?|Corp\.?|Co\.|Pvt\.|K\.K\.)(?![\w])",
+    r"(?:,?[ \t]+)(?:S\.A\.R\.L\.|S\.A\.|S\.L\.|S\.r\.l\.|S\.p\.A\.|Sp\.\s*z\s*o\.o\.|GmbH|AG|KG|Ltd\.?|LLC|LLP|PLC|B\.V\.|N\.V\.|Inc\.?|Corporation|Corp\.?|Company|Co\.|Pvt\.|K\.K\.)(?![\w])",
     re.IGNORECASE,
 )
 HUMAN_ACTION_AFTER = re.compile(
@@ -462,7 +462,13 @@ def _collect(
     if is_ascii and not has_cue:
         ws_up = (
             _SPACE_UPPER
-            if ("\t" not in text and "\n" not in text and "\r" not in text)
+            if (
+                "\t" not in text
+                and "\n" not in text
+                and "\r" not in text
+                and "\x0b" not in text
+                and "\x0c" not in text
+            )
             else _WS_UPPER
         )
         if ws_up.search(text) is None:

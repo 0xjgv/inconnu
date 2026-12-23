@@ -448,9 +448,42 @@ def test_fast_path_matches_detector_loop_fallback(monkeypatch, sample):
         "536-22-1234 " * 10_000,
         ("AKIA" + "Z7Q2" * 4 + " ") * 10_000,
         "user_123456789012345@example.com " * 10_000,
+        "a.b." + "C" * 50_000,
     ],
 )
 def test_dense_repeated_findings_scale_linearly(payload):
     t0 = time.perf_counter()
     redact(payload)
     assert time.perf_counter() - t0 < 1.0
+
+
+def test_unicode_ssn_and_individually_spaced_pan_are_redacted():
+    assert redact("٥٣٦-٢٢-١٢٣٤")[0] == "[SSN]"
+    assert redact("4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1")[0] == "[CARD]"
+
+
+def test_large_whitespace_prefixed_jwt_header_is_redacted():
+    header = (
+        base64.urlsafe_b64encode(
+            (' {"alg":"HS256","pad":"' + "a" * 5000 + '"}').encode()
+        )
+        .decode()
+        .rstrip("=")
+    )
+    payload = base64.urlsafe_b64encode(b'{"sub":"123"}').decode().rstrip("=")
+    token = f"{header}.{payload}.sig_abcdef123456"
+    assert redact(f"token={token}")[0] == "token=[SECRET:jwt]"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("John\fSmith", "[PERSON]"),
+        ("John\vSmith", "[PERSON]"),
+        ("Contact: John Smith corporation", "Contact: John Smith corporation"),
+        ("Contact: John Smith Company", "Contact: John Smith Company"),
+        ("John Smith Corporation", "John Smith Corporation"),
+    ],
+)
+def test_ascii_control_whitespace_names_and_full_corp_suffixes(text, expected):
+    assert redact(text)[0] == expected

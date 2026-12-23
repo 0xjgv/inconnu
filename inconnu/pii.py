@@ -45,7 +45,6 @@ CARD = re.compile(r"(?<![\w.+-])\d(?:[ -]?\d){11,18}(?![\w-]|\.\d)")
 _CARD_ASCII = re.compile(
     r"(?<![A-Za-z0-9_.+-])[0-9](?:[ -]?[0-9]){11,18}(?![A-Za-z0-9_-]|\.[0-9])"
 )
-_CARD_HINT = re.compile(r"[0-9]{3,4}[ -]?[0-9]{3,4}")
 _PHONE_ASCII = re.compile(
     r"(?<![A-Za-z0-9_+/.:-])(?:(?:\+|00)[0-9]{1,4}[ .-]?(?:\([0-9]{1,5}\)[ .-]?)?[0-9]{1,12}(?:[ .-][0-9]{1,10}){0,5}"
     r"|\([0-9]{1,5}\)[ .-]?[0-9]{3,10}(?:[ .-][0-9]{1,10}){0,4}|[0-9]{1,5}(?:[ .-][0-9]{1,10}){1,5}|0[0-9]{8,11})"
@@ -53,7 +52,8 @@ _PHONE_ASCII = re.compile(
 )
 SSN = re.compile(r"(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])")
 _SSN_ASCII = re.compile(r"(?<![0-9-])[0-9]{3}-[0-9]{2}-[0-9]{4}(?![0-9-])")
-_SSN_HINT = re.compile(r"-[0-9]{2}-[0-9]{4}")
+_SSN_HINT = re.compile(r"-\d\d-\d{4}")
+_SSN_HINT_ASCII = re.compile(r"-[0-9]{2}-[0-9]{4}")
 IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w]|\.\d)")
 _IPV4_ASCII = re.compile(
     r"(?<![A-Za-z0-9_.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![A-Za-z0-9_]|\.[0-9])"
@@ -316,7 +316,10 @@ def _collect(
         return
 
     has_dash = "-" in text
-    if has_dash and _SSN_HINT.search(text) is not None:
+    if (
+        has_dash
+        and (_SSN_HINT_ASCII if is_ascii else _SSN_HINT).search(text) is not None
+    ):
         ssn_pat = _SSN_ASCII if is_ascii else SSN
         for m in ssn_pat.finditer(text):
             if _ssn(m.group()):
@@ -332,7 +335,7 @@ def _collect(
                 out.append((s, e, "IBAN", 0.95, "mod97"))
 
     card_key = key_info.is_card
-    if digits >= 12 and (not is_ascii or _CARD_HINT.search(text) is not None):
+    if digits >= 12:
         non_card_key = key_info.is_non_card
         card_pat = _CARD_ASCII if is_ascii else CARD
         for m in card_pat.finditer(text):
