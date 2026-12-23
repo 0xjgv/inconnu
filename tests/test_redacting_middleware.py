@@ -11,7 +11,7 @@ def test_only_redacted_data_reaches_the_caller_and_the_audit_log():
 
     rows = query("SELECT * FROM patients")
     failed = query("SELECT * FROM 'jane.doe@example.org'")
-    query("SELECT name FROM patients WHERE name LIKE 'Jane%'")
+    query("SELECT plan AS 'Jane' FROM patients WHERE name LIKE 'Jane%'")
 
     assert rows["rows"] == [
         [1, "[PERSON]", "[EMAIL]", "[PHONE]", "gold", "Prefers mornings"],
@@ -19,8 +19,11 @@ def test_only_redacted_data_reaches_the_caller_and_the_audit_log():
     ]
     assert rows["hidden"] == {"name": 2, "email": 2, "phone": 1, "note": 1}
     assert failed == {"error": "no such table: [EMAIL]", "hidden": {}}
-    assert [entry["status"] for entry in log] == ["ok", "error", "ok"]
-    assert log[2]["sql"] == "SELECT name FROM patients WHERE name LIKE ?"
+    assert log == [
+        {"status": "ok", "rows": 2, "hidden": 6},
+        {"status": "error", "rows": 0, "hidden": 0},
+        {"status": "ok", "rows": 1, "hidden": 0},
+    ]
     everything = json.dumps([rows, failed, log])
     assert not [value for value in RAW if value in everything]
 
