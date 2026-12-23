@@ -1,5 +1,6 @@
 """Regression tests for detection coverage, false-positive fixes, and batch isolation."""
 
+import base64
 import time
 
 import pytest
@@ -53,6 +54,9 @@ def test_generic_secrets_with_parens_or_leading_dollar_are_redacted(
         "password=$db_password",
         "password = getpass.getpass()",
         'password = os.environ["DB_PASSWORD"]',
+        "password = foo(bar/baz)",
+        'password = getenv("PW", "default")',
+        'password = vault.getSecret("prod/db")',
     ],
 )
 def test_shell_substitutions_and_env_placeholders_stay_visible(text):
@@ -267,11 +271,15 @@ def test_auth_headers_with_non_space_whitespace_are_redacted(text, expected_type
     ("text", "key", "expected"),
     [
         ("0014155552671", None, "[PHONE]"),
+        ("060421095823", None, "[PHONE]"),
+        ("060421095823", "card", "[CARD]"),
         ("home 060421095823", "phone", "home [PHONE]"),
         ("call 060421095823", None, "call [PHONE]"),
         ("4532015112830366120", "pan_number", "[CARD]"),
         ("4532015112830366120", "visa_number", "[CARD]"),
         ("4532015112830366", "cc_number", "[CARD]"),
+        ("6221260000000000001", None, "[CARD]"),
+        ("6221260000000000001", "project_id", "6221260000000000001"),
     ],
 )
 def test_phone_and_card_disambiguation_and_card_key_aliases(text, key, expected):
@@ -283,17 +291,20 @@ def test_non_decimal_unicode_digits_do_not_crash(text):
     assert redact(text) == (text, [])
 
 
-def test_key_classification_cache_skips_sensitive_or_freeform_keys():
-    _keys._classify_key_cached.cache_clear()
-    redact_json(
+def test_key_classification_retains_no_global_cache():
+    assert not hasattr(_keys, "_classify_key_cached")
+    out = redact_json(
         {
             "alice@example.com": "hi",
             "sk_live_1234567890abcdef": "x",
             "user_name": "John Smith",
-            "a" * 50: "long",
+            "company_name.name": "Maria Gonzalez",
+            "org_name.name": "John Smith",
         }
     )
-    assert _keys._classify_key_cached.cache_info().currsize == 1
+    assert out["user_name"] == "[PERSON]"
+    assert out["company_name.name"] == "Maria Gonzalez"
+    assert out["org_name.name"] == "John Smith"
 
 
 @pytest.mark.parametrize(
@@ -315,19 +326,78 @@ def test_key_classification_cache_skips_sensitive_or_freeform_keys():
         ),
         ("Reviewed by Dr. 张伟 Ph.D. yesterday.", "Reviewed by [PERSON] yesterday."),
         ("Achille Filzi Jr. approved the fix.", "[PERSON] approved the fix."),
+        (
+            "Reviewed by Luiz Otávio Werl-Arnsberg, van today.",
+            "Reviewed by [PERSON] today.",
+        ),
     ],
 )
 def test_mixed_case_surnames_post_nominals_and_whitespace_cues(text, expected):
     assert redact(text)[0] == expected
 
 
+def test_bare_name_column_keeps_short_surnames_ending_in_able():
+    assert redact("Tanay Wable", key="name")[0] == "[PERSON]"
+
+
+def test_padded_base64_random_token_is_redacted():
+    out, findings = redact("3hyIUMTPFOGBiLmysqERSA==")
+    assert out == "[SECRET:entropy]"
+    assert any(f["type"] == "SECRET:entropy" for f in findings)
+
+
+def test_unspaced_dotted_secret_literal_stays_redacted():
+    assert redact("password=settings.SECRET_KEY")[0] == "password=[SECRET:generic]"
+    assert redact("password = settings.SECRET_KEY") == (
+        "password = settings.SECRET_KEY",
+        [],
+    )
+
+
+def test_entropy_encoded_text_uses_python_310_compatible_base64():
+    import inspect
+
+    from inconnu import entropy
+
+    assert "strict_mode" not in inspect.getsource(entropy._encoded_text)
+    out, findings = redact("6VMYPTEM10dnLuOYNBS9YdjP8zopnDIBn7C")
+    assert out == "[SECRET:entropy]"
+    assert any(f["type"] == "SECRET:entropy" for f in findings)
+    sentence = base64.b64encode(b"This is a plain English test sentence.").decode()
+    assert redact(sentence) == (sentence, [])
+
+
+@pytest.mark.parametrize(
+    "ws",
+    [" ", "  ", "\t", "\n", "\r"],
+)
+def test_jwt_with_leading_json_whitespace_in_header_is_redacted(ws):
+    header = (
+        base64.urlsafe_b64encode((ws + '{"alg":"HS256","typ":"JWT"}').encode())
+        .decode()
+        .rstrip("=")
+    )
+    payload = base64.urlsafe_b64encode(b'{"sub":"123"}').decode().rstrip("=")
+    token = f"{header}.{payload}.sig_abcdef123456"
+    out, findings = redact(f"token={token}")
+    assert out == "token=[SECRET:jwt]"
+    assert [(f["type"], f["start"], f["end"]) for f in findings] == [
+        ("SECRET:jwt", 6, 6 + len(token))
+    ]
+
+
 @pytest.mark.parametrize(
     ("text", "key"),
     [
         ("Maria Gonzalez Ltd.", None),
+        ("Maria Gonzalez, Inc.", None),
+        ("Contact Maria Gonzalez, Inc.", None),
+        ("Assigned to Maria Gonzalez Ltd.", None),
         ("Rohan Sharma Pvt. Ltd.", None),
         ("Jan Kowalski Sp. z o.o.", None),
         ("Hans Mueller GmbH", None),
+        ("Hans Mueller GmbH", "name"),
+        ("Hans Mueller GmbH", "full_name"),
         ("Cross-Site Scripting", "name"),
         ("Billing Dashboard", "name"),
         ("Payment Service", "name"),

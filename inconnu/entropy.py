@@ -88,6 +88,8 @@ HEX = re.compile(r"[0-9a-fA-F]+")
 _HAS_DIGIT = re.compile(r"\d")
 _HAS_SYM = re.compile(r"[+/_-]")
 _OBJ_SUFFIX = re.compile(r"[A-Za-z0-9]{12,}")
+# First base64 char of every 3-byte ASCII group (byte < 128 -> sextet 0..31).
+_B64_ASCII_LEAD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef")
 LETTER_RUN = re.compile(r"[A-Z]?[a-z]{2,}")
 CONSONANTS = re.compile(r"[^aeiouy]{4,}")
 # Encoded data that is not a secret: digests, data URIs, SRI hashes, public keys.
@@ -271,14 +273,22 @@ def _encoded_text(token: str) -> bool:
     if "-" in token or "_" in token:
         return False  # base64url chars are rejected by strict standard base64 decode
     n = len(token)
+    lead = _B64_ASCII_LEAD
+    # Every 3-byte ASCII block has top bit 0, so token[0::4] must lie in A-Za-f.
+    if (
+        token[0] not in lead
+        or (n > 4 and token[4] not in lead)
+        or (n > 8 and token[8] not in lead)
+    ):
+        return False
     if n > 24:
         try:
-            binascii.a2b_base64(token[:24], strict_mode=True).decode("ascii")
+            base64.b64decode(token[:24], validate=True).decode("ascii")
         except (binascii.Error, ValueError):
             return False
     try:
         padded = token if n % 4 == 0 else token + "=" * (-n % 4)
-        text = binascii.a2b_base64(padded, strict_mode=True).decode("ascii")
+        text = base64.b64decode(padded, validate=True).decode("ascii")
     except (binascii.Error, ValueError):
         return False
     return " " in text and sum(c.isalpha() or c in " .,'" for c in text) >= 0.9 * len(
@@ -357,9 +367,28 @@ def confidence(
             and _OBJ_SUFFIX.fullmatch(token, len(ki.object_prefix))
         ):
             return 0.0
-    if start > 0 and text[start - 1] in ",-:= ":
-        if _search_before(NOT_SECRET_BEFORE, text, lower, same_len, start, 24):
-            return 0.0
+    if start > 0:
+        prev = text[start - 1]
+        if prev in ",-:= " and (
+            prev != " " or (start >= 5 and text[start - 2] in "aAsS0123456789")
+        ):
+            if _search_before(NOT_SECRET_BEFORE, text, lower, same_len, start, 24):
+                return 0.0
+
+    near_checked = ki.is_secret
+    near = ki.is_secret
+
+    def _is_near() -> bool:
+        nonlocal near_checked, near
+        if not near_checked:
+            near_checked = True
+            near = start > 0 and _search_before(
+                NEAR_SECRET, text, lower, same_len, start, 48
+            )
+        return near
+
+    if len(token) > MAX_LEN and not _is_near():
+        return 0.0
 
     core = token.rstrip("=")
     n = len(core)
@@ -374,8 +403,16 @@ def confidence(
     ):
         if UUID.fullmatch(core) is not None:
             return 0.0
-    if (core.islower() or core.isupper()) and _HAS_DIGIT.search(core) is None:
-        return 0.0
+
+    core_monocase = core.islower() or core.isupper()
+    if core_monocase:
+        if _HAS_DIGIT.search(core) is None:
+            return 0.0
+        if HEX.fullmatch(core) is not None:
+            if not _is_near():
+                return 0.0
+            h = shannon(core)
+            return 0.85 if h / _LOG2[n if n < 16 else 16] >= 0.8 else 0.0
 
     k = core.translate(_CLASS_TABLE)
     has_u = "u" in k
@@ -383,7 +420,9 @@ def confidence(
     if not (has_u or has_l):
         return 0.0
     has_s = "s" in k
-    is_hex = not has_s and HEX.fullmatch(core) is not None
+    is_hex = not has_s and not core_monocase and HEX.fullmatch(core) is not None
+    if is_hex and not _is_near():
+        return 0.0
     sw = (
         k.count("ul")
         + k.count("lu")
@@ -393,29 +432,22 @@ def confidence(
         + k.count("dl")
     )
     mixing = sw / (n - 1)
-    if not is_hex and mixing < 0.30:
+    padded_b64 = len(token) != n and len(token) % 4 == 0 and n >= 20
+    if not is_hex and mixing < (0.25 if padded_b64 else 0.30):
         return 0.0
     has_uu = "uu" in k
-    if not is_hex and mixing < MIN_MIXING and not has_uu and not (22 <= n <= 54):
-        return 0.0
-    if ("-" in core and UUID.search(core) is not None) or (
-        DIGEST.match(token) is not None
+    if (
+        not is_hex
+        and not padded_b64
+        and mixing < MIN_MIXING
+        and not has_uu
+        and not (22 <= n <= 54)
     ):
         return 0.0
-
-    near_checked = ki.is_secret
-    near = ki.is_secret
-
-    def _is_near() -> bool:
-        nonlocal near_checked, near
-        if not near_checked:
-            near_checked = True
-            near = start > 0 and _search_before(
-                NEAR_SECRET, text, lower, same_len, start, 48
-            )
-        return near
-
-    if (is_hex or len(token) > MAX_LEN) and not _is_near():
+    if ("-" in core and UUID.search(core) is not None) or (
+        ("-" in token or ":" in token or "=" in token)
+        and DIGEST.match(token) is not None
+    ):
         return 0.0
 
     named_key = _key_before(text, start) if start > 0 else None
@@ -472,6 +504,8 @@ def confidence(
         w_limit = MAX_WORDINESS
     elif mixing >= 0.30 and has_uu:
         w_limit = 0.38
+    elif padded_b64 and has_u and has_l and randomness >= 0.92:
+        w_limit = 0.30
     else:
         w_limit = 0.0
 
@@ -525,21 +559,34 @@ def _collect(
     key_info: KeyInfo,
     out: list[tuple],
     covered: list[tuple[int, int, float]] | None = None,
+    is_alnum: bool | None = None,
 ) -> None:
     """Append entropy candidates to out, skipping spans already dominated at >= 0.95 confidence."""
     n_text = len(text)
-    merged_cov = _merge_high_covered(covered)
-    cov_n = len(merged_cov)
-    if cov_n == 1 and merged_cov[0][0] == 0 and merged_cov[0][1] == n_text:
-        return
+    if covered:
+        merged_cov = _merge_high_covered(covered)
+        cov_n = len(merged_cov)
+        if cov_n == 1 and merged_cov[0][0] == 0 and merged_cov[0][1] == n_text:
+            return
+    else:
+        merged_cov = ()
+        cov_n = 0
 
-    if n_text >= 20 and text.isascii() and text.isalnum() and not key_info.is_secret:
+    if is_alnum is None:
+        is_alnum = text.isalnum()
+    if n_text >= 20 and is_ascii and is_alnum and not key_info.is_secret:
         if key_info.is_id and text[:2] not in _JSON_PREFIX2:
             return
 
     same_len = len(lower) == n_text
     full_token_span = False
-    if n_text >= 20:
+    if n_text >= 20 and (
+        has_upper
+        or key_info.is_secret
+        or "ey" in text
+        or "ew" in text
+        or _HAS_DIGIT.search(text) is not None
+    ):
         cov_i = 0
         for m in _LONG_TOKEN.finditer(text):
             start, end = m.span()
@@ -582,8 +629,15 @@ def _collect(
                 out.append((start, end, "SECRET:entropy", conf, "entropy"))
 
     if not full_token_span and n_text >= 3:
-        if has_upper or "ey" in text or "ew" in text or "e3" in text:
-            if text.isalnum():
+        if (
+            "ey" in text
+            or "ew" in text
+            or "e3" in text
+            or (
+                has_upper and ("W" in text or "I" in text or "C" in text or "D" in text)
+            )
+        ):
+            if is_alnum:
                 if text[:2] in _JSON_PREFIX2 and not (
                     cov_n and merged_cov[0][0] == 0 and merged_cov[0][1] == n_text
                 ):

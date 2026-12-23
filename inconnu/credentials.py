@@ -89,11 +89,31 @@ RULES = [
     ("sendgrid-key", r"\bSG\.[\w-]{22}\.[\w-]{43}(?![\w-])", 0.99, ("SG.",)),
     (
         "jwt",
-        # The header is a JSON object: base64url of "{" plus a quote or whitespace is ey or ew. Starting only
-        # there, or after a dot, keeps the scan linear with unbounded segments.
-        r"(?<![\w-])e[wy][A-Za-z0-9_-]+\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*(?![\w-])",
+        # A JSON object header starts with '{' or JSON whitespace in base64url. Starting only
+        # at those exact 2-char prefixes keeps the scan linear with unbounded segments.
+        r"(?<![\w-])(?:e[wy3]|I[ACFH]|C[QSVXgiln]|D[QSVX])[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*(?![\w-])",
         0.95,
-        ("ey", "ew"),
+        (
+            "ey",
+            "ew",
+            "e3",
+            "ia",
+            "ic",
+            "if",
+            "ih",
+            "cq",
+            "cs",
+            "cv",
+            "cx",
+            "cg",
+            "ci",
+            "cl",
+            "cn",
+            "dq",
+            "ds",
+            "dv",
+            "dx",
+        ),
     ),
     (
         "password-hash",
@@ -138,6 +158,10 @@ _OTHER_RULES = tuple(
 # Compact JWE: protected header, encrypted key (empty for direct encryption), IV, ciphertext, tag.
 # A JSON object header must start with '{' or JSON whitespace in base64url.
 _JWE_HEADER_START = r"(?:e[wy3]|I[ACFH]|C[QSVXgiln]|D[QSVX])"
+_JWT_EW_RULE = re.compile(
+    r"(?<![\w-])e[wy][A-Za-z0-9_-]+\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*(?![\w-])"
+)
+_JSON_OBJ_B64_DOT = re.compile(rf"{_JWE_HEADER_START}[A-Za-z0-9_-]{{8,}}\.")
 JWE = re.compile(
     rf"(?<![\w.-])(?P<header>{_JWE_HEADER_START}[A-Za-z0-9_-]{{0,4094}})\.[A-Za-z0-9_-]*\."
     r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+(?![\w=-]|\.[\w.-])"
@@ -219,10 +243,10 @@ PLACEHOLDER = re.compile(
     r"changeme|redacted|hidden|example|test|xxx+)|\*+|\.{3}|<[^>]*>|\$\{[^}]*\}?|\{\{.*\}\}|%\(?\w*\)?s|"
     r"\$[A-Z][A-Z0-9_]*|\$[a-z][a-z_]*|)$"
 )
-# get_secret(), os.environ[...], $(gh ...): code calls/subscripts and shell command substitution,
-# not random passwords that merely contain a '(' somewhere in the middle.
+# get_secret(), foo(bar/baz), os.environ[...], $(gh ...): code calls/subscripts and shell
+# command substitutions, not random passwords that merely contain '(' in the middle.
 CODE_CALL = re.compile(
-    r"^(?:(?:[a-z_][a-z0-9_]*|[A-Z][a-zA-Z_]*)(?:\.[A-Za-z_][A-Za-z0-9_]*)*[(\[][A-Za-z0-9_.'\"$\[\]()\s-]*"
+    r"^(?:(?:[a-z_][a-z0-9_]*|[A-Za-z_][A-Za-z_]*)(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:\([^\r\n]*|\[[^\r\n]*)"
     r"|\$\([A-Za-z_][\w.-]*)$"
 )
 CODE_VALUE = re.compile(
@@ -257,7 +281,7 @@ def value_confidence(value: str, quoted: bool, code_assignment: bool = False) ->
 
 def _jwe_spans(text: str):
     """Recognize compact JWE by its protected header without decrypting or verifying the value."""
-    if text.count(".") < 4:
+    if text.count(".") < 4 or _JSON_OBJ_B64_DOT.search(text) is None:
         return
     for m in JWE.finditer(text):
         encoded = m["header"]
@@ -396,14 +420,21 @@ def _collect(
         or "xox" in text
     ) and _PROV_CS.search(text) is not None
 
-    if has_dot:
-        if text.count(".") >= 4:
-            for start, end in _jwe_spans(text):
-                out.append((start, end, "SECRET:jwe", 0.95, "rule"))
-        if "ey" in text or "ew" in text:
-            for m in _JWT_RULE.finditer(text):
-                if _jwt(m.group()):
-                    out.append((m.start(), m.end(), "SECRET:jwt", 0.95, "rule"))
+    if has_dot and len(text) >= 15:
+        dot_count = text.count(".")
+        if dot_count >= 2:
+            has_ewy = "ey" in text or "ew" in text
+            has_ws_hdr = (
+                "I" in text or "C" in text or "D" in text or "e3" in text
+            ) and _JSON_OBJ_B64_DOT.search(text) is not None
+            if has_ewy or has_ws_hdr:
+                if dot_count >= 4:
+                    for start, end in _jwe_spans(text):
+                        out.append((start, end, "SECRET:jwe", 0.95, "rule"))
+                jwt_pat = _JWT_RULE if has_ws_hdr else _JWT_EW_RULE
+                for m in jwt_pat.finditer(text):
+                    if _jwt(m.group()):
+                        out.append((m.start(), m.end(), "SECRET:jwt", 0.95, "rule"))
 
     if has_prov:
         for kind, pattern, conf, group, literals in _TOKEN_RULES:

@@ -1,9 +1,8 @@
-"""Cached classification of column and JSON keys shared across detectors."""
+"""Classification of column and JSON keys shared across detectors."""
 
 from __future__ import annotations
 
 import re
-from functools import lru_cache
 from typing import NamedTuple
 
 CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
@@ -60,9 +59,6 @@ CARD_KEY = re.compile(
 NON_CARD_KEY = re.compile(
     r"(?i)(?:^|[^a-z])(?:id|ids|count|number|num|line|row|index|size|len|length|port|year|timestamp|ts|epoch)$"
 )
-# Only cache short identifier-shaped column names (letters, '_', '.', '-'); never cache raw keys
-# with digits, '@', spaces, or >40 chars so JSON dict keys holding PII/secrets are never retained.
-_CACHEABLE_KEY = re.compile(r"[A-Za-z_.-]{1,40}")
 
 
 class KeyInfo(NamedTuple):
@@ -100,36 +96,54 @@ NO_KEY = KeyInfo(
 )
 
 
-def _classify_key_uncached(key: str) -> KeyInfo:
+def _classify_key_compute(key: str) -> KeyInfo:
     # Secret / cookie / object / ID classification
-    component = key.rsplit(".", 1)[-1]
-    snake_comp = CAMEL.sub("_", component).lower()
+    is_lower = key.islower()
+    lower_key = key if is_lower else key.lower()
+    if "." in key:
+        component = key.rsplit(".", 1)[-1]
+        snake_full = key if is_lower else CAMEL.sub("_", key)
+        snake_comp = component if is_lower else CAMEL.sub("_", component).lower()
+    else:
+        component = key
+        snake_full = key if is_lower else CAMEL.sub("_", key)
+        snake_comp = snake_full if is_lower else snake_full.lower()
+
     is_secret = 0 < len(component) <= 64 and bool(
         SECRET_KEY.search(snake_comp) or SESSION_KEY.search(key)
     )
-    lower_key = key.lower()
     cookie_norm = lower_key.replace("_", "-")
     is_cookie = cookie_norm in {"cookie", "set-cookie"}
     is_set_cookie = lower_key != "cookie" and is_cookie
 
-    snake_full = CAMEL.sub("_", key)
     is_id = bool(ID_KEY.search(snake_full))
     object_prefix = OBJECT_PREFIXES.get(snake_comp)
 
     # Person key classification
-    person_lower = lower_key if lower_key == key else snake_full.lower()
-    parts = person_lower.split(".")
-    leaf = parts[-1]
-    person_skip = bool(
-        TEAM_COLUMN.fullmatch(leaf)
-        or (
-            leaf in {"name", "slug", "handle", "display_name"}
-            and len(parts) > 1
-            and TEAM_COLUMN.fullmatch(parts[-2])
+    person_lower = lower_key if is_lower else snake_full.lower()
+    if "." in person_lower:
+        parts = person_lower.split(".")
+        leaf = parts[-1]
+        parent = parts[-2]
+        person_skip = bool(
+            TEAM_COLUMN.fullmatch(leaf)
+            or (
+                leaf in {"name", "slug", "handle", "display_name"}
+                and TEAM_COLUMN.fullmatch(parent)
+            )
+            or (
+                leaf == "name"
+                and (
+                    parent in COMPANY_PARENTS
+                    or COMPANY_KEY.fullmatch(parent) is not None
+                )
+            )
+            or COMPANY_KEY.search(leaf)
         )
-        or (leaf == "name" and len(parts) > 1 and parts[-2] in COMPANY_PARENTS)
-        or COMPANY_KEY.search(leaf)
-    )
+    else:
+        leaf = person_lower
+        person_skip = bool(TEAM_COLUMN.fullmatch(leaf) or COMPANY_KEY.search(leaf))
+
     is_assignee_type = leaf == "assignee_type"
     is_name = not person_skip and bool(NAME_KEY.match(leaf))
     is_named_col = is_name and leaf != "name"
@@ -161,14 +175,95 @@ def _classify_key_uncached(key: str) -> KeyInfo:
     )
 
 
-@lru_cache(maxsize=2048)
-def _classify_key_cached(key: str) -> KeyInfo:
-    return _classify_key_uncached(key)
+# Read-only lookup table of common schema column names built once at import time;
+# never mutated at runtime, so user-supplied keys are never retained in global memory.
+_STATIC_KEYS: dict[str, KeyInfo] = {
+    k: _classify_key_compute(k)
+    for k in (
+        "id",
+        "uuid",
+        "name",
+        "full_name",
+        "first_name",
+        "last_name",
+        "display_name",
+        "username",
+        "user_name",
+        "user_id",
+        "email",
+        "phone",
+        "phone_number",
+        "mobile",
+        "tel",
+        "card",
+        "card_number",
+        "pan",
+        "ssn",
+        "iban",
+        "ip",
+        "ip_address",
+        "password",
+        "passwd",
+        "passphrase",
+        "secret",
+        "token",
+        "api_key",
+        "access_token",
+        "client_secret",
+        "session_id",
+        "cookie",
+        "set-cookie",
+        "authorization",
+        "author",
+        "owner",
+        "assignee",
+        "assignee_type",
+        "reporter",
+        "contact",
+        "company",
+        "company_name",
+        "organization",
+        "org",
+        "team",
+        "payment_intent",
+        "customer",
+        "customer_id",
+        "request_id",
+        "event_id",
+        "project_id",
+        "trace_id",
+        "span_id",
+        "order_id",
+        "status",
+        "type",
+        "value",
+        "url",
+        "text",
+        "body",
+        "message",
+        "title",
+        "description",
+        "comment",
+        "note",
+        "hash",
+        "digest",
+        "version",
+        "branch",
+        "path",
+        "file",
+        "line",
+        "count",
+        "size",
+        "created_at",
+        "updated_at",
+    )
+}
 
 
 def classify_key(key: str | None) -> KeyInfo:
     if not key:
         return NO_KEY
-    if _CACHEABLE_KEY.fullmatch(key) is not None:
-        return _classify_key_cached(key)
-    return _classify_key_uncached(key)
+    cached = _STATIC_KEYS.get(key)
+    if cached is not None:
+        return cached
+    return _classify_key_compute(key)

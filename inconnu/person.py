@@ -57,10 +57,12 @@ POST_NOMINAL = re.compile(
     r"[ \t]+(?:B\.Sc\.|M\.Sc\.|B\.A\.|M\.A\.|Ph\.D\.|M\.D\.|LL\.M\.|MBA\.?|B\.Eng\.|M\.Eng\.|Jr\.|Sr\.|II|III)(?![\w])"
 )
 TRAILING_PARTICLE = re.compile(
-    r"[ \t]+(?:van(?:\s+(?:de[nr]?|het|'t))?|de(?:\s+(?:la|los|las))?|ter|ten|den|der)(?=[ \t]*(?:[,.;:!?\r\n]|$))"
+    r"(?:,[ \t]+(?:van(?:\s+(?:de[nr]?|het|'t))?|de(?:\s+(?:la|los|las))?|ter|ten|den|der)(?![\w])"
+    r"|[ \t]+(?:van(?:\s+(?:de[nr]?|het|'t))?|de(?:\s+(?:la|los|las))?|ter|ten|den|der)(?=[ \t]*(?:[,.;:!?\r\n]|$)))"
 )
 CORP_SUFFIX = re.compile(
-    r"[ \t]+(?:S\.A\.R\.L\.|S\.A\.|S\.L\.|S\.r\.l\.|S\.p\.A\.|Sp\.\s*z\s*o\.o\.|GmbH|AG|KG|Ltd\.?|LLC|LLP|PLC|B\.V\.|N\.V\.|Inc\.?|Corp\.?|Co\.|Pvt\.|K\.K\.)(?![\w])"
+    r"(?:,?[ \t]+)(?:S\.A\.R\.L\.|S\.A\.|S\.L\.|S\.r\.l\.|S\.p\.A\.|Sp\.\s*z\s*o\.o\.|GmbH|AG|KG|Ltd\.?|LLC|LLP|PLC|B\.V\.|N\.V\.|Inc\.?|Corp\.?|Co\.|Pvt\.|K\.K\.)(?![\w])",
+    re.IGNORECASE,
 )
 HUMAN_ACTION_AFTER = re.compile(
     r"[ \t]+(?:\([A-Z][A-Za-z0-9 /&,-]{1,32}\)[ \t]+)?"
@@ -83,6 +85,8 @@ ASCII_NAME_WORD = re.compile(r"[A-Za-z]+(?:['-][A-Za-z]+)*")
 SLUG = re.compile(r"@?[^\W\d_][^\W_]*(?:[-_/][^\W_]+)*")
 SUBJECT_WORD = re.compile(r"\S+")
 _HAS_WS = re.compile(r"\s")
+_SPACE_UPPER = re.compile(r" [A-Z]")
+_WS_UPPER = re.compile(r"\s[A-Z]")
 _SLUG_SPLIT = re.compile(r"[-_/]")
 
 # Common organization nouns used as grammatical heads or modifiers. Capitalized
@@ -117,6 +121,10 @@ NOT_SURNAME = frozenset(
     "Capital Partners Associates Labs Systems Solutions Software Security Services Consulting Media Health "
     "Insurance Motors Foods Energy Industries International Global Ventures".split()
 )
+_NOT_SURNAME_FOLD = frozenset(w.casefold() for w in NOT_SURNAME)
+_CORP_SUFFIX_WORDS = frozenset(
+    "inc corp corporation company co ltd llc llp plc pvt gmbh ag kg sp".split()
+)
 _POST_NOMINAL_HEADS = frozenset({"Ph", "Jr", "Sr"})
 _NON_PERSON_NAME_SUFFIXES = (
     "tion",
@@ -125,17 +133,12 @@ _NON_PERSON_NAME_SUFFIXES = (
     "ness",
     "ity",
     "ing",
-    "able",
-    "ible",
-    "ive",
-    "ous",
-    "ful",
     "less",
     "ware",
     "board",
     "portal",
-    "als",
 )
+_NON_PERSON_LONG_SUFFIXES = ("able", "ible", "ive", "ous", "ful", "als")
 _NON_PERSON_NAME_WORDS = frozenset(
     "dashboard portal billing customer credentials scripting injection traversal redirect forgery "
     "disclosure exposure validation encryption bypass overflow escalation misconfiguration "
@@ -328,6 +331,12 @@ def _mentions(text: str):
         if team or _person_subject(subject, title):
             span_end = m.start("subject") + end
             if not team:
+                if (
+                    CORP_SUFFIX.match(text, span_end) is not None
+                    or words[len(subject.split()) - 1].group().rstrip(".,").casefold()
+                    in _CORP_SUFFIX_WORDS
+                ):
+                    continue
                 span_end = _extend_span(text, span_end)
             yield (
                 m.start("title") if title else m.start("subject"),
@@ -349,7 +358,7 @@ def _bare_name_column(stripped: str, words: list[str]) -> bool:
             return False
         low = _fold(tok)
         if (
-            tok.capitalize() in NOT_SURNAME
+            low in _NOT_SURNAME_FOLD
             or low in _CODE_WORDS
             or tok.casefold() in TEAM_NOUNS
             or low in _NON_PERSON_NAME_WORDS
@@ -365,6 +374,7 @@ def _bare_name_column(stripped: str, words: list[str]) -> bool:
                     for p in low.split("-")
                 )
                 or low.endswith(_NON_PERSON_NAME_SUFFIXES)
+                or (len(low) >= 7 and low.endswith(_NON_PERSON_LONG_SUFFIXES))
             )
         ):
             return False
@@ -395,16 +405,16 @@ def _collect(
             named
             and not stripped.isascii()
             and _unicode_name(stripped)
-            and not any(w.capitalize() in NOT_SURNAME for w in stripped.split())
+            and not any(w.casefold() in _NOT_SURNAME_FOLD for w in stripped.split())
         )
-        if (
+        if CORP_SUFFIX.search(stripped) is None and (
             unicode_name
             or (not named and _bare_name_column(stripped, words))
             or (
                 1 <= len(words) <= 5
                 and len(" ".join(words)) >= len(stripped) - 8
                 and not any(
-                    w.capitalize() in NOT_SURNAME for w in words
+                    w.casefold() in _NOT_SURNAME_FOLD for w in words
                 )  # Acme Corp under full_name
                 and (
                     (len(words) == 1 and key_info.is_single_name_part)
@@ -425,7 +435,10 @@ def _collect(
     if not is_ascii:
         has_cue = True
     elif (
-        ":" in lower
+        "ner:" in lower
+        or "ter:" in lower
+        or "act:" in lower
+        or "tes:" in lower
         or " by" in lower
         or "hi" in lower
         or "cc" in lower
@@ -445,6 +458,15 @@ def _collect(
                 out.append((start, end, "PERSON", 0.85, "names"))
     if is_ascii and lower == text:  # WORD always starts with an uppercase letter.
         return
+    # Unkeyed, cue-free ASCII prose needs whitespace before an uppercase word (Title Last or First Last).
+    if is_ascii and not has_cue:
+        ws_up = (
+            _SPACE_UPPER
+            if ("\t" not in text and "\n" not in text and "\r" not in text)
+            else _WS_UPPER
+        )
+        if ws_up.search(text) is None:
+            return
 
     word_pattern = ASCII_WORD if is_ascii else WORD
     if teams:
@@ -526,10 +548,10 @@ def _collect(
             if (
                 last == i
                 and j > i
-                and words_m[i + 1].group() not in NOT_SURNAME
+                and words_m[i + 1].group().casefold() not in _NOT_SURNAME_FOLD
                 and not _common(words_m[i + 1].group())
                 and not _common(word.group())
-                and word.group() not in NOT_SURNAME
+                and word.group().casefold() not in _NOT_SURNAME_FOLD
                 and (
                     j == i + 1
                     or (
@@ -540,6 +562,9 @@ def _collect(
             ):
                 last = i + 1
             end = _extend_span(text, words_m[last].end())
+            if CORP_SUFFIX.match(text, end) is not None:
+                i = last + 1
+                continue
             out.append((title.start(), end, "PERSON", 0.9, "names"))
             i = last + 1
             continue
@@ -563,7 +588,7 @@ def _collect(
             i += 1
             continue
         if (
-            last_w in NOT_SURNAME
+            last_w.casefold() in _NOT_SURNAME_FOLD
             or text[words_m[j].end() : words_m[j].end() + 2] == " &"
             or CORP_SUFFIX.match(text, words_m[j].end()) is not None
         ):
@@ -584,7 +609,7 @@ def _collect(
             conf = 0.0
         elif (
             has_cue
-            and first not in NOT_SURNAME
+            and first.casefold() not in _NOT_SURNAME_FOLD
             and HUMAN_CONTEXT.search(text, max(0, start - 48), start)
         ):
             conf = 0.85
@@ -593,7 +618,7 @@ def _collect(
         elif known_last:
             conf = 0.6  # unknown first name before a known surname: uncertain
         elif (
-            first not in NOT_SURNAME
+            first.casefold() not in _NOT_SURNAME_FOLD
             and first.casefold() not in TEAM_NOUNS
             and last_w.casefold() not in TEAM_NOUNS
             and HUMAN_ACTION_AFTER.match(text, end) is not None

@@ -5,7 +5,7 @@ from __future__ import annotations
 from operator import itemgetter
 
 from . import credentials, entropy, markdown, person, pii
-from ._keys import NO_KEY, classify_key
+from ._keys import NO_KEY, KeyInfo, classify_key
 
 # Below LOW a candidate is dropped; at or above it, it is redacted. The threshold comes from evals/.
 LOW = 0.5
@@ -58,12 +58,13 @@ _uuid_fullmatch = entropy.UUID.fullmatch
 _hex_fullmatch = entropy.HEX.fullmatch
 
 
-def _spans(text: str, key: str | None) -> list[tuple]:
+def _spans(text: str, key: str | None, key_info: KeyInfo | None = None) -> list[tuple]:
     n = len(text)
     if n < MIN_LENGTH and not key:
         return []
     if DETECTORS is _DEFAULT_DETECTORS:
-        key_info = NO_KEY if key is None else classify_key(key)
+        if key_info is None:
+            key_info = NO_KEY if key is None else classify_key(key)
         is_ascii = text.isascii()
         # Fast exits for pure UUIDs and pure lowercase hex hashes (never hold PII/secrets unless secret-keyed).
         if is_ascii and not key_info.is_secret and not key_info.is_name:
@@ -92,7 +93,10 @@ def _spans(text: str, key: str | None) -> list[tuple]:
         if len(out) == 1 and out[0][0] == 0 and out[0][1] == n and out[0][3] >= 0.95:
             return out
         cred_n = len(out)
-        _pii_collect(text, lower, has_upper, key, key_info, out, url_pw)
+        is_alnum = text.isalnum()
+        _pii_collect(
+            text, lower, has_upper, key, key_info, out, url_pw, is_ascii, is_alnum
+        )
         if cred_n and len(out) > cred_n:
             # Preserve _DEFAULT_DETECTORS tie-breaking order (pii before credentials).
             out = out[cred_n:] + out[:cred_n]
@@ -100,11 +104,12 @@ def _spans(text: str, key: str | None) -> list[tuple]:
         if (
             key_info.is_name
             or key_info.is_assignee_type
-            or " " in text
-            or _person_has_ws(text) is not None
+            or (not is_alnum and (" " in text or _person_has_ws(text) is not None))
         ):
             _person_collect(text, lower, is_ascii, key, key_info, out)
-        _entropy_collect(text, lower, is_ascii, has_upper, key, key_info, out, covered)
+        _entropy_collect(
+            text, lower, is_ascii, has_upper, key, key_info, out, covered, is_alnum
+        )
         if "|" in text and ("\n" in text or "\r" in text):
             out.extend(markdown.find(text, key))
         return _merge(out) if out else []
@@ -181,7 +186,7 @@ def redact_batch(
             elif cached is not miss:
                 append((cached[0], _format_findings(cached[1])))
             else:
-                spans = _spans(text, None)
+                spans = _spans(text, None, NO_KEY)
                 if spans:
                     redacted = _apply(text, spans)
                     seen[text] = (redacted, spans)
@@ -191,8 +196,10 @@ def redact_batch(
                     append((text, []))
     else:
         seen_by_key: dict[str | None, dict[str, tuple[str, list[tuple]] | None]] = {}
+        key_infos: dict[str | None, KeyInfo] = {None: NO_KEY}
         prev_key: object = miss
         bucket: dict[str, tuple[str, list[tuple]] | None] = {}
+        cur_ki: KeyInfo = NO_KEY
         get = bucket.get
         for text, key in zip(cells, keys):
             if key != prev_key:
@@ -201,6 +208,10 @@ def redact_batch(
                 if b is None:
                     b = {}
                     seen_by_key[key] = b
+                    cur_ki = NO_KEY if key is None else classify_key(key)
+                    key_infos[key] = cur_ki
+                else:
+                    cur_ki = key_infos[key]
                 bucket = b
                 get = b.get
             cached = get(text, miss)
@@ -209,7 +220,7 @@ def redact_batch(
             elif cached is not miss:
                 append((cached[0], _format_findings(cached[1])))
             else:
-                spans = _spans(text, key)
+                spans = _spans(text, key, cur_ki)
                 if spans:
                     redacted = _apply(text, spans)
                     bucket[text] = (redacted, spans)

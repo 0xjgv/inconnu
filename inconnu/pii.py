@@ -42,10 +42,23 @@ EXTENSION = re.compile(r"\s?(?:x|ext\.?)\s?\d{1,6}$")
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b")
 _IBAN_HINT = re.compile(r"[A-Z]{2}\d{2}")
 CARD = re.compile(r"(?<![\w.+-])\d(?:[ -]?\d){11,18}(?![\w-]|\.\d)")
+_CARD_ASCII = re.compile(
+    r"(?<![A-Za-z0-9_.+-])[0-9](?:[ -]?[0-9]){11,18}(?![A-Za-z0-9_-]|\.[0-9])"
+)
+_CARD_HINT = re.compile(r"[0-9]{3,4}[ -]?[0-9]{3,4}")
+_PHONE_ASCII = re.compile(
+    r"(?<![A-Za-z0-9_+/.:-])(?:(?:\+|00)[0-9]{1,4}[ .-]?(?:\([0-9]{1,5}\)[ .-]?)?[0-9]{1,12}(?:[ .-][0-9]{1,10}){0,5}"
+    r"|\([0-9]{1,5}\)[ .-]?[0-9]{3,10}(?:[ .-][0-9]{1,10}){0,4}|[0-9]{1,5}(?:[ .-][0-9]{1,10}){1,5}|0[0-9]{8,11})"
+    r"(?:[ \t]?(?:x|ext\.?)[ \t]?[0-9]{1,6})?(?![A-Za-z0-9_/:-]|\.[0-9])"
+)
 SSN = re.compile(r"(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])")
-_SSN_HINT = re.compile(r"-\d\d-\d{4}")
+_SSN_ASCII = re.compile(r"(?<![0-9-])[0-9]{3}-[0-9]{2}-[0-9]{4}(?![0-9-])")
+_SSN_HINT = re.compile(r"-[0-9]{2}-[0-9]{4}")
 IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w]|\.\d)")
-_IPV4_HINT = re.compile(r"\.\d{1,3}\.\d{1,3}\.")
+_IPV4_ASCII = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![A-Za-z0-9_]|\.[0-9])"
+)
+_IPV4_HINT = re.compile(r"\.[0-9]{1,3}\.[0-9]{1,3}\.")
 IPV6 = re.compile(
     r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{0,4})(?:%\w+)?(?![\w:]|\.\d)"
 )
@@ -177,11 +190,15 @@ def _collect(
     key_info: KeyInfo,
     out: list[tuple],
     url_pw_spans: list[tuple[int, int]] | None = None,
+    is_ascii: bool | None = None,
+    is_alnum: bool | None = None,
 ) -> None:
     """Append PII candidates to out."""
     n_text = len(text)
+    if is_ascii is None:
+        is_ascii = text.isascii()
     # Fast path for single ASCII alphanumeric tokens (no @, :, ., -, +, (, space, =).
-    if text.isascii() and text.isalnum():
+    if is_ascii and (text.isalnum() if is_alnum is None else is_alnum):
         if text.isdigit():
             if n_text < 7:
                 return
@@ -193,7 +210,8 @@ def _collect(
                 )
                 if conf:
                     out.append((0, n_text, "CARD", conf, "luhn"))
-                    return
+                    if conf >= 0.9:
+                        return
             if (
                 n_text == 9
                 and key_info.is_ssn
@@ -265,7 +283,7 @@ def _collect(
     has_dot = "." in text
     if n_text < 7 and not has_dot:
         return
-    if text.isascii():
+    if is_ascii:
         tc = text.count
         digits = (
             tc("0")
@@ -286,7 +304,8 @@ def _collect(
 
     covered: list[tuple[int, int]] = []
     if has_dot and _IPV4_HINT.search(text) is not None:
-        for m in IPV4.finditer(text):
+        ipv4_pat = _IPV4_ASCII if is_ascii else IPV4
+        for m in ipv4_pat.finditer(text):
             conf = _ipv4(m.group())
             if conf:
                 s, e = m.start(), m.end()
@@ -298,7 +317,8 @@ def _collect(
 
     has_dash = "-" in text
     if has_dash and _SSN_HINT.search(text) is not None:
-        for m in SSN.finditer(text):
+        ssn_pat = _SSN_ASCII if is_ascii else SSN
+        for m in ssn_pat.finditer(text):
             if _ssn(m.group()):
                 s, e = m.start(), m.end()
                 covered.append((s, e))
@@ -312,9 +332,10 @@ def _collect(
                 out.append((s, e, "IBAN", 0.95, "mod97"))
 
     card_key = key_info.is_card
-    if digits >= 12:
+    if digits >= 12 and (not is_ascii or _CARD_HINT.search(text) is not None):
         non_card_key = key_info.is_non_card
-        for m in CARD.finditer(text):
+        card_pat = _CARD_ASCII if is_ascii else CARD
+        for m in card_pat.finditer(text):
             s, e = m.start(), m.end()
             conf = _card(m.group(), card_key, text, s, e, non_card_key)
             if conf:
@@ -338,7 +359,8 @@ def _collect(
         merged_cov = _merge_intervals(covered) if covered and not phone_key else ()
         cov_i = 0
         cov_n = len(merged_cov)
-        for m in PHONE.finditer(text):
+        phone_pat = _PHONE_ASCII if is_ascii else PHONE
+        for m in phone_pat.finditer(text):
             s, e = m.start(), m.end()
             if e - s < 7:
                 continue
@@ -520,10 +542,7 @@ def _card(
         return 0.6 if card_key else 0.0
     if grouped or card_ctx:
         return 0.95
-    if n <= 16:
-        return 0.6
-    # Bare 19-digit Visa numbers without an explicit non-card numeric column key.
-    if digits[0] == "4" and n == 19 and not non_card_key:
+    if n <= 16 or not non_card_key:
         return 0.6
     return 0.0
 
