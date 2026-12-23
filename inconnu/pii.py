@@ -12,7 +12,21 @@ from phonenumbers import (
     is_valid_number,
     parse,
 )
+from phonenumbers.phonemetadata import PhoneMetadata
 
+from ._keys import (
+    CARD_KEY as CARD_KEY,
+)
+from ._keys import (
+    PHONE_KEY as PHONE_KEY,
+)
+from ._keys import (
+    SSN_KEY as SSN_KEY,
+)
+from ._keys import (
+    KeyInfo,
+    classify_key,
+)
 from .credentials import url_password_candidates
 
 EMAIL = re.compile(
@@ -26,28 +40,52 @@ PHONE = re.compile(
 )
 EXTENSION = re.compile(r"\s?(?:x|ext\.?)\s?\d{1,6}$")
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b")
+_IBAN_HINT = re.compile(r"[A-Z]{2}\d{2}")
 CARD = re.compile(r"(?<![\w.+-])\d(?:[ -]?\d){11,18}(?![\w-]|\.\d)")
+_CARD_ASCII = re.compile(
+    r"(?<![A-Za-z0-9_.+-])[0-9](?:[ -]?[0-9]){11,18}(?![A-Za-z0-9_-]|\.[0-9])"
+)
+_PHONE_ASCII = re.compile(
+    r"(?<![A-Za-z0-9_+/.:-])(?:(?:\+|00)[0-9]{1,4}[ .-]?(?:\([0-9]{1,5}\)[ .-]?)?[0-9]{1,12}(?:[ .-][0-9]{1,10}){0,5}"
+    r"|\([0-9]{1,5}\)[ .-]?[0-9]{3,10}(?:[ .-][0-9]{1,10}){0,4}|[0-9]{1,5}(?:[ .-][0-9]{1,10}){1,5}|0[0-9]{8,11})"
+    r"(?:[ \t]?(?:x|ext\.?)[ \t]?[0-9]{1,6})?(?![A-Za-z0-9_/:-]|\.[0-9])"
+)
 SSN = re.compile(r"(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])")
+_SSN_ASCII = re.compile(r"(?<![0-9-])[0-9]{3}-[0-9]{2}-[0-9]{4}(?![0-9-])")
+_SSN_HINT = re.compile(r"-\d\d-\d{4}")
+_SSN_HINT_ASCII = re.compile(r"-[0-9]{2}-[0-9]{4}")
 IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w]|\.\d)")
+_IPV4_ASCII = re.compile(
+    r"(?<![A-Za-z0-9_.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![A-Za-z0-9_]|\.[0-9])"
+)
+_IPV4_HINT = re.compile(r"\.[0-9]{1,3}\.[0-9]{1,3}\.")
 IPV6 = re.compile(
     r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{0,4})(?:%\w+)?(?![\w:]|\.\d)"
 )
+_IPV6_HINT = re.compile(r"::|:[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}:")
 DIGITS = re.compile(r"\D")
+_HAS_DIGIT = re.compile(r"\d")
 DATE = re.compile(r"\d{4}([-./ ])\d{1,2}\1\d{1,2}|\d{1,2}([-./ ])\d{1,2}\2\d{2,4}")
+_RETINA_DOMAIN = re.compile(r"\d+x\.")
+_SINGLE_LEAD_DIGIT = re.compile(r"\(?\d(?:\D|$)")
+_NANP_SHAPE = re.compile(r"\(?\d{3}\)?[ .-]?\d{3}[ .-]\d{4}")
 
-PHONE_KEY = re.compile(r"(?i)(?:phone|mobile|cell|tel|fax|msisdn)")
 _PHONE_FIELD = (
     r"(?:(?:phone|telephone)(?:[_ -]+number)?|"
     r"(?:mobile|cell)(?:[_ -]+(?:phone|number))?|tel|fax|msisdn)"
 )
 PHONE_FIELD = re.compile(_PHONE_FIELD, re.IGNORECASE)
+_PHONE_HINT = re.compile(r"phone|mobile|cell|tel|fax|msisdn")
 LABELED_PHONE = re.compile(
     rf"(?<![\w-]){_PHONE_FIELD}[ \t]*[:=][ \t]*"
     r"""["'`]?([0-9]{7,15})(?![\w-]|\.\d)""",
     re.IGNORECASE,
 )
-SSN_KEY = re.compile(r"(?i)(?:ssn|social_?security)")
-CARD_KEY = re.compile(r"(?i)(?:card|ccn|\bpan\b|credit)")
+_CARD_CONTEXT_BEFORE = re.compile(
+    r"(?i)(?:\b(?:card|ccn|pan|credit|visa|mastercard|amex|paid\s+with|billed\s+to|charged\s+to)\b[\s:=#-]{1,8})$"
+)
+_CARD_CONTEXT_AFTER = re.compile(r"(?i)[ \t]+exp(?:ires?|iry)?[\s:=]+\d{2}/\d{2,4}\b")
+
 # National formats that start with a trunk 0; US numbers are tried first.
 NATIONAL_REGIONS = (
     "GB",
@@ -66,102 +104,334 @@ NATIONAL_REGIONS = (
     "BR",
     "IN",
 )
-CARD_PREFIXES = (
-    "4",
-    "34",
-    "37",
-    "6011",
-    "65",
-    "35",
-    "36",
-    "38",
-    "30",
-    "62",
-    "2131",
-    "1800",
-    "50",
-    "56",
-    "57",
-    "58",
-    "6304",
-    "67",
-)
+_LUHN_DOUBLE = (0, 2, 4, 6, 8, 1, 3, 5, 7, 9)
+_EMAIL_DOMAIN_CHARS = re.compile(r"[A-Za-z0-9.-]*")
+
+
+def _build_region_length_index() -> dict[tuple[bool, int], tuple[str, ...]]:
+    """Index NATIONAL_REGIONS by (starts_with_zero, total_digit_count) from phonenumbers metadata."""
+    # For numbers not starting with 0, try trunkless / common non-0 regions first to minimize parses.
+    non_zero_order = (
+        "ES",
+        "IT",
+        "PL",
+        "BR",
+        "IN",
+        "GB",
+        "DE",
+        "FR",
+        "NL",
+        "CH",
+        "AT",
+        "BE",
+        "IE",
+        "SE",
+        "AU",
+    )
+    index: dict[tuple[bool, int], list[str]] = {}
+    for leading_zero, regions in ((True, NATIONAL_REGIONS), (False, non_zero_order)):
+        for region in regions:
+            meta = PhoneMetadata.metadata_for_region(region)
+            if meta is None:
+                continue
+            pl = set(meta.general_desc.possible_length)
+            trunk = meta.national_prefix or ""
+            cc_len = len(str(meta.country_code))
+            for n in range(7, 16):
+                ok = n in pl or (n - cc_len) in pl
+                if leading_zero and trunk == "0" and (n - 1) in pl:
+                    ok = True
+                if ok:
+                    index.setdefault((leading_zero, n), []).append(region)
+    return {k: tuple(v) for k, v in index.items()}
+
+
+_REGIONS_BY_LEN = _build_region_length_index()
+
+
+def _iter_emails(text: str):
+    if len(text) <= 200:
+        yield from EMAIL.finditer(text)
+        return
+    # Scan bounded windows around each '@', expanding across the full domain so long domains never truncate.
+    pos = 0
+    seen_end = 0
+    n = len(text)
+    while (at := text.find("@", pos)) != -1:
+        win_start = max(seen_end, at - 66)
+        dom_end = _EMAIL_DOMAIN_CHARS.match(text, at + 1).end()
+        win_end = min(n, dom_end + 1)
+        for m in EMAIL.finditer(text, win_start, win_end):
+            if m.start() >= seen_end:
+                seen_end = m.end()
+                yield m
+        pos = max(at + 1, seen_end)
+
+
+def _merge_intervals(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    if len(spans) <= 1:
+        return spans
+    spans.sort()
+    merged = [spans[0]]
+    for s, e in spans[1:]:
+        if s <= merged[-1][1]:
+            if e > merged[-1][1]:
+                merged[-1] = (merged[-1][0], e)
+        else:
+            merged.append((s, e))
+    return merged
+
+
+def _collect(
+    text: str,
+    lower: str,
+    has_upper: bool,
+    key: str | None,
+    key_info: KeyInfo,
+    out: list[tuple],
+    url_pw_spans: list[tuple[int, int]] | None = None,
+    is_ascii: bool | None = None,
+    is_alnum: bool | None = None,
+) -> None:
+    """Append PII candidates to out."""
+    n_text = len(text)
+    if is_ascii is None:
+        is_ascii = text.isascii()
+    # Fast path for single ASCII alphanumeric tokens (no @, :, ., -, +, (, space, =).
+    if is_ascii and (text.isalnum() if is_alnum is None else is_alnum):
+        if text.isdigit():
+            if n_text < 7:
+                return
+            if key_info.is_phone and (conf := _phone(text, True)):
+                out.append((0, n_text, "PHONE", conf, "phonenumbers"))
+            if 12 <= n_text <= 19:
+                conf = _card(
+                    text, key_info.is_card, text, 0, n_text, key_info.is_non_card
+                )
+                if conf:
+                    out.append((0, n_text, "CARD", conf, "luhn"))
+                    if conf >= 0.9:
+                        return
+            if (
+                n_text == 9
+                and key_info.is_ssn
+                and _ssn(f"{text[:3]}-{text[3:5]}-{text[5:]}")
+            ):
+                out.append((0, n_text, "SSN", 0.9, "regex"))
+                return
+            if not key_info.is_phone and (
+                (text.startswith("00") and 7 <= n_text <= 15)
+                or (text[0] == "0" and 9 <= n_text <= 12)
+            ):
+                conf = _phone(text, False)
+                if conf:
+                    out.append((0, n_text, "PHONE", conf, "phonenumbers"))
+            return
+        # Mixed alphanumeric token: only an unspaced IBAN can match.
+        if (
+            has_upper
+            and 15 <= n_text <= 34
+            and text[0].isupper()
+            and text[1].isupper()
+            and text[2].isdigit()
+            and text[3].isdigit()
+            and IBAN.fullmatch(text) is not None
+            and _iban(text)
+        ):
+            out.append((0, n_text, "IBAN", 0.95, "mod97"))
+        return
+
+    has_at = "@" in text
+    has_colon = ":" in text
+    has_digit = _HAS_DIGIT.search(text) is not None
+    if not has_at and not has_digit and not has_colon:
+        return
+
+    if has_at:
+        if url_pw_spans is None:
+            url_passwords = (
+                [u.span("s") for u in url_password_candidates(text)]
+                if "://" in text
+                else ()
+            )
+        else:
+            url_passwords = url_pw_spans
+        for m in _iter_emails(text):
+            val = m.group()
+            at_idx = val.find("@")
+            local, domain = val[:at_idx], val[at_idx + 1 :]
+            if (local == "git" and text[m.end() : m.end() + 1] == ":") or (
+                _RETINA_DOMAIN.match(domain)
+            ):
+                continue
+            if url_passwords and any(
+                s < m.end() and m.start() < e for s, e in url_passwords
+            ):
+                continue
+            out.append((m.start(), m.end(), "EMAIL", 0.95, "regex"))
+
+    if has_colon and _IPV6_HINT.search(text) is not None:
+        for m in IPV6.finditer(text):
+            val = m.group()
+            groups = val.split("%", 1)[0].split(":")
+            if (len(groups) >= 4 or max(map(len, groups)) >= 3) and _ipv6(val):
+                out.append((m.start(), m.end(), "IP", 0.9, "ipaddress"))
+
+    if not has_digit:
+        return
+
+    has_dot = "." in text
+    if n_text < 7 and not has_dot:
+        return
+    if is_ascii:
+        tc = text.count
+        digits = (
+            tc("0")
+            + tc("1")
+            + tc("2")
+            + tc("3")
+            + tc("4")
+            + tc("5")
+            + tc("6")
+            + tc("7")
+            + tc("8")
+            + tc("9")
+        )
+    else:
+        digits = len(DIGITS.sub("", text))
+    if digits < 4:
+        return
+
+    covered: list[tuple[int, int]] = []
+    if has_dot and _IPV4_HINT.search(text) is not None:
+        ipv4_pat = _IPV4_ASCII if is_ascii else IPV4
+        for m in ipv4_pat.finditer(text):
+            conf = _ipv4(m.group())
+            if conf:
+                s, e = m.start(), m.end()
+                covered.append((s, e))
+                out.append((s, e, "IP", conf, "ipaddress"))
+
+    if digits < 7:  # every remaining type needs 7+ digits
+        return
+
+    has_dash = "-" in text
+    if (
+        has_dash
+        and (_SSN_HINT_ASCII if is_ascii else _SSN_HINT).search(text) is not None
+    ):
+        ssn_pat = _SSN_ASCII if is_ascii else SSN
+        for m in ssn_pat.finditer(text):
+            if _ssn(m.group()):
+                s, e = m.start(), m.end()
+                covered.append((s, e))
+                out.append((s, e, "SSN", 0.9, "regex"))
+
+    if has_upper and _IBAN_HINT.search(text) is not None:
+        for m in IBAN.finditer(text):
+            if _iban(m.group()):
+                s, e = m.start(), m.end()
+                covered.append((s, e))
+                out.append((s, e, "IBAN", 0.95, "mod97"))
+
+    card_key = key_info.is_card
+    if digits >= 12:
+        non_card_key = key_info.is_non_card
+        card_pat = _CARD_ASCII if is_ascii else CARD
+        for m in card_pat.finditer(text):
+            s, e = m.start(), m.end()
+            conf = _card(m.group(), card_key, text, s, e, non_card_key)
+            if conf:
+                if conf >= 0.9:
+                    covered.append((s, e))
+                out.append((s, e, "CARD", conf, "luhn"))
+
+    phone_key = key_info.is_phone
+    # PHONE regex requires either a phone separator/prefix (+, (, space, ., -) or a leading 0.
+    if phone_key or (
+        (not text.isdigit() or text[0] == "0")
+        and (
+            has_dash
+            or has_dot
+            or " " in text
+            or "+" in text
+            or "(" in text
+            or "0" in text
+        )
+    ):
+        merged_cov = _merge_intervals(covered) if covered and not phone_key else ()
+        cov_i = 0
+        cov_n = len(merged_cov)
+        phone_pat = _PHONE_ASCII if is_ascii else PHONE
+        for m in phone_pat.finditer(text):
+            s, e = m.start(), m.end()
+            if e - s < 7:
+                continue
+            val = m.group()
+            if e - s == 10 and val[4] == "-" and val[7] == "-":
+                continue  # ISO YYYY-MM-DD date
+            if cov_n:
+                while cov_i < cov_n and merged_cov[cov_i][1] <= s:
+                    cov_i += 1
+                if (
+                    cov_i < cov_n
+                    and merged_cov[cov_i][0] <= s
+                    and e <= merged_cov[cov_i][1]
+                ):
+                    continue
+            conf = _phone(val, phone_key)
+            if conf:
+                out.append((s, e, "PHONE", conf, "phonenumbers"))
+
+    if (has_colon or "=" in text) and _PHONE_HINT.search(lower) is not None:
+        for labeled in LABELED_PHONE.finditer(text):
+            if conf := _phone(labeled.group(1), True):
+                start, end = labeled.span(1)
+                out.append((start, end, "PHONE", conf, "phonenumbers"))
+
+    if key and (phone_key or key_info.is_ssn or card_key):
+        stripped = text.strip()
+        signed = stripped.startswith(("+", "-"))
+        magnitude = stripped[1:] if signed else stripped
+        if magnitude.isdecimal():  # a bare number needs column context
+            start = text.index(stripped)
+            end = start + len(stripped)
+            if phone_key and (conf := _phone(magnitude, True)):
+                out.append((start, end, "PHONE", conf, "phonenumbers"))
+            elif (
+                len(magnitude) == 9
+                and key_info.is_ssn
+                and _ssn(f"{magnitude[:3]}-{magnitude[3:5]}-{magnitude[5:]}")
+            ):
+                out.append((start, end, "SSN", 0.9, "regex"))
+            elif signed and card_key and (conf := _card(magnitude, True)):
+                out.append((start, end, "CARD", conf, "luhn"))
 
 
 def find(text: str, key: str | None):
     """Yield (start, end, type, confidence, detector) candidates."""
-    digits = len(DIGITS.sub("", text))
-    url_passwords = (
-        [u.span("s") for u in url_password_candidates(text)] if "://" in text else []
-    )
-    for m in EMAIL.finditer(text) if "@" in text else ():
-        local, domain = m.group().split("@", 1)
-        remote = local == "git" and text[m.end() : m.end() + 1] == ":"
-        if remote or re.match(r"\d+x\.", domain):  # git@host:org/repo, icon@2x.png
-            continue
-        if any(s < m.end() and m.start() < e for s, e in url_passwords):
-            continue  # scheme://user:pass@host: the URL credential rule owns it
-        yield m.start(), m.end(), "EMAIL", 0.95, "regex"
-    for m in IPV4.finditer(text) if digits >= 4 and "." in text else ():
-        conf = _ipv4(m.group())
-        if conf:
-            yield m.start(), m.end(), "IP", conf, "ipaddress"
-    for m in IPV6.finditer(text) if text.count(":") >= 2 else ():
-        groups = m.group().split("%")[0].split(":")
-        if (len(groups) >= 4 or max(map(len, groups)) >= 3) and _ipv6(
-            m.group()
-        ):  # not slices like a[1::2]
-            yield m.start(), m.end(), "IP", 0.9, "ipaddress"
-    if digits < 7:  # every remaining type needs 7+ digits
-        return
-    for m in SSN.finditer(text):
-        if _ssn(m.group()):
-            yield m.start(), m.end(), "SSN", 0.9, "regex"
-    for m in IBAN.finditer(text):
-        if _iban(m.group()):
-            yield m.start(), m.end(), "IBAN", 0.95, "mod97"
-    card_key = bool(key and CARD_KEY.search(key))
-    for m in CARD.finditer(text):
-        conf = _card(m.group(), card_key)
-        if conf:
-            yield m.start(), m.end(), "CARD", conf, "luhn"
-    phone_key = bool(key and PHONE_KEY.search(key))
-    for m in PHONE.finditer(text):
-        conf = _phone(m.group(), phone_key)
-        if conf:
-            yield m.start(), m.end(), "PHONE", conf, "phonenumbers"
-    if ":" in text or "=" in text:
-        for labeled in LABELED_PHONE.finditer(text):
-            if conf := _phone(labeled.group(1), True):
-                start, end = labeled.span(1)
-                yield start, end, "PHONE", conf, "phonenumbers"
-    stripped = text.strip()
-    signed = stripped.startswith(("+", "-"))
-    magnitude = stripped[1:] if signed else stripped
-    if key and magnitude.isdigit():  # a bare number needs column context
-        start = text.index(stripped)
-        end = start + len(stripped)
-        if phone_key and _phone(magnitude, True):
-            yield start, end, "PHONE", 0.9, "phonenumbers"
-        elif (
-            len(magnitude) == 9
-            and SSN_KEY.search(key)
-            and _ssn(f"{magnitude[:3]}-{magnitude[3:5]}-{magnitude[5:]}")
-        ):
-            yield start, end, "SSN", 0.9, "regex"
-        elif signed and card_key and (conf := _card(magnitude, True)):
-            yield start, end, "CARD", conf, "luhn"
+    out: list[tuple] = []
+    lower = text.lower()
+    _collect(text, lower, lower != text, key, classify_key(key), out)
+    yield from out
 
 
 def _ipv4(value: str) -> float:
-    try:
-        ip = ipaddress.IPv4Address(value)
-    except ValueError:
+    if not value.isascii():
         return 0.0
+    p0, p1, p2, p3 = value.split(".")
     if (
-        ip.is_loopback or ip.is_unspecified or value.startswith("255.")
-    ):  # localhost, 0.0.0.0, netmasks
+        (len(p0) > 1 and p0[0] == "0")
+        or (len(p1) > 1 and p1[0] == "0")
+        or (len(p2) > 1 and p2[0] == "0")
+        or (len(p3) > 1 and p3[0] == "0")
+    ):
         return 0.0
+    a, b, c, d = int(p0), int(p1), int(p2), int(p3)
+    if a > 255 or b > 255 or c > 255 or d > 255:
+        return 0.0
+    if a == 127 or a == 255 or (a == 0 and b == 0 and c == 0 and d == 0):
+        return 0.0  # localhost, netmasks, 0.0.0.0
     return 0.9
 
 
@@ -192,69 +462,134 @@ def _iban(value: str) -> bool:
 
 
 def luhn(digits: str) -> bool:
+    if not digits.isascii():
+        if not digits.isdecimal():
+            return False
+        digits = "".join(str(int(c)) for c in digits)
     total = 0
-    for i, ch in enumerate(reversed(digits)):
-        n = int(ch) * (2 if i % 2 else 1)
-        total += n - 9 if n > 9 else n
+    double = False
+    for ch in reversed(digits):
+        d = ord(ch) - 48
+        total += _LUHN_DOUBLE[d] if double else d
+        double = not double
     return total % 10 == 0
 
 
-def _card(value: str, card_key: bool) -> float:
-    digits = DIGITS.sub("", value)
-    if not 12 <= len(digits) <= 19 or not luhn(digits) or len(set(digits)) < 2:
+def _valid_issuer_length(digits: str, allow_extended: bool) -> bool:
+    """Validate ISO/IEC 7812 issuer prefix and exact PAN length."""
+    n = len(digits)
+    if digits[0] == "4":  # Visa: 13, 16, 19
+        return n in (13, 16, 19)
+    p2 = int(digits[:2])
+    if 51 <= p2 <= 55:  # Mastercard
+        return n == 16
+    if p2 in (34, 37):  # Amex
+        return n == 15
+    if p2 in (35, 62, 65):  # JCB, UnionPay, Discover
+        return 16 <= n <= 19
+    if p2 in (50, 56, 57, 58, 67):  # Maestro
+        return 12 <= n <= 19
+    if p2 in (36, 38, 39):  # Diners Club
+        return (14 <= n <= 19) if allow_extended else (14 <= n <= 16)
+    p3 = int(digits[:3])
+    if 300 <= p3 <= 305:  # Diners Club Carte Blanche
+        return (14 <= n <= 19) if allow_extended else (14 <= n <= 16)
+    if 644 <= p3 <= 649:  # Discover
+        return 16 <= n <= 19
+    p4 = int(digits[:4])
+    if 2221 <= p4 <= 2720:  # Mastercard 2-series
+        return n == 16
+    if p4 == 6011:  # Discover
+        return 16 <= n <= 19
+    if p4 in (2131, 1800):  # JCB legacy
+        return n == 15
+    if p4 in (6304, 6390, 604) and digits.startswith(("6304", "6390", "0604")):
+        return 12 <= n <= 19
+    return False
+
+
+def _card(
+    value: str,
+    card_key: bool,
+    text: str = "",
+    start: int = 0,
+    end: int = 0,
+    non_card_key: bool = False,
+) -> float:
+    digits = value if value.isdecimal() else DIGITS.sub("", value)
+    if not digits.isascii():
+        if not digits.isdecimal():
+            return 0.0
+        digits = "".join(str(int(c)) for c in digits)
+    n = len(digits)
+    if not 12 <= n <= 19 or not luhn(digits) or len(set(digits)) < 2:
         return 0.0
-    known = (
-        digits.startswith(CARD_PREFIXES)
-        or 51 <= int(digits[:2]) <= 55
-        or 2221 <= int(digits[:4]) <= 2720
+    grouped = value != digits  # 4111 1111 ... or 4111-1111-...
+    card_ctx = card_key or (
+        bool(text)
+        and (
+            _CARD_CONTEXT_BEFORE.search(text, max(0, start - 24), start) is not None
+            or _CARD_CONTEXT_AFTER.match(text, end) is not None
+        )
     )
+    known = _valid_issuer_length(digits, grouped or card_ctx)
     if not known:
         return 0.6 if card_key else 0.0
-    grouped = value != digits  # 4111 1111 ... or 4111-1111-...
-    if grouped or card_key:
+    if grouped or card_ctx:
         return 0.95
-    return (
-        0.6 if len(digits) <= 16 else 0.0
-    )  # bare runs: uncertain; 17-19 digits are mostly snowflake IDs
+    if n <= 16 or not non_card_key:
+        return 0.6
+    return 0.0
 
 
 @lru_cache(maxsize=4096)  # table columns repeat values
 def _phone(value: str, phone_key: bool) -> float:
-    value = EXTENSION.sub("", value)
-    if DATE.fullmatch(value) or re.match(r"\(?\d(?:\D|$)", value):
-        return (
-            0.0  # dates, and ranges like 0-999999: national numbers open with 2+ digits
-        )
-    digits = DIGITS.sub("", value)
-    if not 7 <= len(digits) <= 15:
+    if "x" in value or "ext" in value:
+        value = EXTENSION.sub("", value)
+    if _SINGLE_LEAD_DIGIT.match(value):
+        return 0.0  # ranges like 0-999999: national numbers open with 2+ digits
+    is_digits = value.isdigit()
+    digits = value if is_digits else DIGITS.sub("", value)
+    n_digits = len(digits)
+    if not 7 <= n_digits <= 15:
+        return 0.0
+    if not is_digits and n_digits <= 8 and DATE.fullmatch(value):
         return 0.0
     if value.startswith(("+", "00")):
         try:
             number = parse("+" + value[2:] if value.startswith("00") else value, None)
         except NumberParseException:
-            return 0.0
+            return 0.9 if phone_key else 0.0
         if is_valid_number(number):
             return 0.95
-        return 0.6 if is_possible_number(number) else 0.0
-    if not phone_key and value.isdigit() and value[0] != "0":
-        return 0.0  # bare digit runs are IDs, counts and timestamps; a trunk 0 marks a national number
-    try:
-        us = parse(value, "US")
-    except NumberParseException:
-        return 0.0
-    if is_valid_number(us):
+        if is_possible_number(number):
+            return 0.6
+        return 0.9 if phone_key else 0.0
+    if phone_key:
+        # Explicit phone columns accept 7-15 non-date digits, including trunkless national formats.
         return 0.9
-    if digits[0] == "0" or not value.isdigit():
-        for region in NATIONAL_REGIONS:
+    if is_digits and value[0] != "0":
+        return 0.0  # bare digit runs are IDs, counts and timestamps; a trunk 0 marks a national number
+    us = None
+    if n_digits in (7, 10) or (n_digits == 11 and digits[0] == "1"):
+        try:
+            us = parse(value, "US")
+        except NumberParseException:
+            return 0.0
+        if is_valid_number(us):
+            return 0.9
+    if digits[0] == "0" or not is_digits:
+        for region in _REGIONS_BY_LEN.get((digits[0] == "0", n_digits), ()):
             try:
                 if is_valid_number(parse(value, region)):
                     return 0.85
             except NumberParseException:
                 continue
     if (
-        len(digits) == 10
-        and re.fullmatch(r"\(?\d{3}\)?[ .-]?\d{3}[ .-]\d{4}", value)
+        n_digits == 10
+        and us is not None
+        and _NANP_SHAPE.fullmatch(value)
         and is_possible_number(us)
     ):
         return 0.6  # NANP shape outside allocated ranges (e.g. 555 numbers): uncertain
-    return 0.7 if phone_key and is_possible_number(us) else 0.0
+    return 0.0
