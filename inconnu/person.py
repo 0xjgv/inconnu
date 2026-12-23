@@ -14,35 +14,65 @@ import unicodedata
 from functools import cache
 from importlib.resources import files
 
-from .credentials import CAMEL
+from ._keys import (
+    CAMEL as CAMEL,
+)
+from ._keys import (
+    COMPANY_KEY as COMPANY_KEY,
+)
+from ._keys import (
+    NAME_KEY as NAME_KEY,
+)
+from ._keys import (
+    TEAM_COLUMN as TEAM_COLUMN,
+)
+from ._keys import (
+    KeyInfo,
+    classify_key,
+)
 
 UPPER, LOWER = "A-ZÀ-ÖØ-ÞĀĆČĎĘĚŁŃŇŐŘŚŠŤŮŰŹŻŽ", "a-zß-öø-ÿāćčďęěłńňőřśšťůűźżž"
+_MIXED_SURNAME_PREFIX = r"(?:Mc|Mac|De|Di|La|Le)"
 WORD = re.compile(
-    rf"[{UPPER}](?:[{LOWER}]+(?:['’-][{UPPER}]?[{LOWER}]+)?|['’][{UPPER}][{LOWER}]+)"
-)  # Maria, Smith-Jones, O'Connor
-ASCII_WORD = re.compile(r"[A-Z](?:[a-z]+(?:['-][A-Z]?[a-z]+)?|'[A-Z][a-z]+)")
+    rf"(?<![\w])(?:{_MIXED_SURNAME_PREFIX}[{UPPER}][{LOWER}]+|[{UPPER}](?:[{LOWER}]+(?:['’-][{UPPER}]?[{LOWER}]+)?|['’][{UPPER}][{LOWER}]+))(?![\w])"
+)  # Maria, Smith-Jones, O'Connor, McDonald
+ASCII_WORD = re.compile(
+    rf"(?:{_MIXED_SURNAME_PREFIX}[A-Z][a-z]+|[A-Z](?:[a-z]+(?:['-][A-Z]?[a-z]+)?|'[A-Z][a-z]+))(?![A-Za-z0-9_])"
+)
 ANY_CASE_WORD = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)?")
-# Between first and last name: spaces, a middle initial, or a lowercase particle (van der, da, de la, bin).
+# Between first and last name: spaces, a middle initial, or a lowercase particle (van der, van 't, da, de la, bin).
+PARTICLES = frozenset(
+    "van von de da del della di dos das du le la ter ten der den het 't 's bin ibn al".split()
+)
 GAP = re.compile(
-    rf"\s+(?:[{UPPER}]\.\s+|(?:(?:van|von|de|da|del|della|di|dos|das|du|le|la|ter|ten|der|den|bin|ibn|al)\s+){{1,2}})?"
+    rf"\s+(?:[{UPPER}]\.\s+|(?:(?:van|von|de|da|del|della|di|dos|das|du|le|la|ter|ten|der|den|het|'t|'s|bin|ibn|al)\s+){{1,2}})?"
 )
 TITLE_WORD = (
-    r"(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Sir|Herr|Frau|Mme|Mlle|Sr|Sra|Dott|pan|pani)"
+    r"(?:Mr|Mrs|Ms|Miss|Mx|Dr|Dra|Prof|Sir|Herr|Frau|Mme|Mlle|Sr|Sra|Srta|Dott(?:\.ssa)?|Sig(?:\.ra)?|Ing|Avv"
+    r"|Dipl\.-Ing|Dipl\.-Inf|Dipl\.-Kfm|Dipl\.-Bw|Prof\.\s*Dr|Dr\.\s*med|pan|pani)"
 )
-TITLE = re.compile(rf"\b{TITLE_WORD}\.?\s+$")
+TITLE = re.compile(rf"(?<![\w]){TITLE_WORD}\.?\s+$")
 NAME_END = re.compile(r"(?:[ \t]*(?:\r?\n|$)|[.,;:!?](?=\s|$))")
-NAME_KEY = re.compile(
-    r"(?i)^(?:(?:full|first|last|given|family|display|user|sur|contact|author|owner|assignee|reporter)_?)?name$"
-    r"|^(?:author|assignee|reporter|owner|contact)$"
+POST_NOMINAL = re.compile(
+    r"[ \t]+(?:B\.Sc\.|M\.Sc\.|B\.A\.|M\.A\.|Ph\.D\.|M\.D\.|LL\.M\.|MBA\.?|B\.Eng\.|M\.Eng\.|Jr\.|Sr\.|II|III)(?![\w])"
 )
-COMPANY_KEY = re.compile(
-    r"(?i)^(?:company|organi[sz]ation|org|tenant|vendor|employer)(?:_?name)?$"
+TRAILING_PARTICLE = re.compile(
+    r"[ \t]+(?:van(?:\s+(?:de[nr]?|het|'t))?|de(?:\s+(?:la|los|las))?|ter|ten|den|der)(?=[ \t]*(?:[,.;:!?\r\n]|$))"
+)
+CORP_SUFFIX = re.compile(
+    r"[ \t]+(?:S\.A\.R\.L\.|S\.A\.|S\.L\.|S\.r\.l\.|S\.p\.A\.|Sp\.\s*z\s*o\.o\.|GmbH|AG|KG|Ltd\.?|LLC|LLP|PLC|B\.V\.|N\.V\.|Inc\.?|Corp\.?|Co\.|Pvt\.|K\.K\.)(?![\w])"
+)
+HUMAN_ACTION_AFTER = re.compile(
+    r"[ \t]+(?:\([A-Z][A-Za-z0-9 /&,-]{1,32}\)[ \t]+)?"
+    r"(?:approved|reviewed|triaged|asked|reported|submitted|emailed|replied|signed|confirmed|escalated|merged|rotated|wrote|said|requested|created|closed|opened|fixed)\b"
 )
 BOUNDARY_CUES = "assigned to|reviewed by|triaged by|done by|owner:|reporter:|contact:|hi|dear|thanks|cc"
 MEETING_CUE = "meeting notes:"
 HUMAN_CUE = rf"(?i)(?:\b(?:{BOUNDARY_CUES})|{MEETING_CUE})"
 HUMAN_CONTEXT = re.compile(HUMAN_CUE + r"\s+$")
-ASCII_MENTION_CUE = re.compile(rf"(?:{BOUNDARY_CUES}|{MEETING_CUE})\s")
+ASCII_MENTION_CUE = re.compile(
+    r"(?:assigned to|c(?:c|ontact:)|d(?:ear|one by)|hi|meeting notes:|owner:|re(?:porter:|viewed by)|t(?:hanks|riaged by))\s"
+)
 MENTION = re.compile(
     HUMAN_CUE
     + rf"[^\S\r\n]+(?=(?P<title>{TITLE_WORD}\.[ \t]+)?"
@@ -50,11 +80,11 @@ MENTION = re.compile(
 )
 NAME_JOINER = re.compile(r"['’\u200c\u200d-]")
 ASCII_NAME_WORD = re.compile(r"[A-Za-z]+(?:['-][A-Za-z]+)*")
-TEAM_COLUMN = re.compile(
-    r"(?:teams?|groups?|squads?)(?:_(?:name|display_name|slug|handle|type))?"
-)
 SLUG = re.compile(r"@?[^\W\d_][^\W_]*(?:[-_/][^\W_]+)*")
 SUBJECT_WORD = re.compile(r"\S+")
+_HAS_WS = re.compile(r"\s")
+_SLUG_SPLIT = re.compile(r"[-_/]")
+
 # Common organization nouns used as grammatical heads or modifiers. Capitalized
 # English suffixes alone are ambiguous because they can be surnames.
 TEAM_NOUNS = frozenset(
@@ -83,9 +113,38 @@ PLURAL_TEAM_HEADS = frozenset(
 # Next words that make a first name part of a company, product or UI label (from the eval negatives).
 NOT_SURNAME = frozenset(
     "As Access Update Updates Review Request Admin Admins Settings Report Rule Scan Issue Team Project "
-    "Inc Corp Corporation Company Co Group Holdings Technologies Technology Financial Bank Capital Partners Associates "
-    "Labs Systems Solutions Software Security Services Consulting Media Health Insurance Motors Foods Energy "
-    "Industries International Global Ventures".split()
+    "Inc Corp Corporation Company Co Ltd Pvt Sp GmbH Group Holdings Technologies Technology Financial Bank "
+    "Capital Partners Associates Labs Systems Solutions Software Security Services Consulting Media Health "
+    "Insurance Motors Foods Energy Industries International Global Ventures".split()
+)
+_POST_NOMINAL_HEADS = frozenset({"Ph", "Jr", "Sr"})
+_NON_PERSON_NAME_SUFFIXES = (
+    "tion",
+    "sion",
+    "ment",
+    "ness",
+    "ity",
+    "ing",
+    "able",
+    "ible",
+    "ive",
+    "ous",
+    "ful",
+    "less",
+    "ware",
+    "board",
+    "portal",
+    "als",
+)
+_NON_PERSON_NAME_WORDS = frozenset(
+    "dashboard portal billing customer credentials scripting injection traversal redirect forgery "
+    "disclosure exposure validation encryption bypass overflow escalation misconfiguration "
+    "broken hardcoded cross site web cloud app api core infra ops analytics payments platform "
+    "service engine console gateway cluster pipeline storage network database monitor scanner "
+    "tracker widget module plugin theme layout template".split()
+)
+_PROSE_LEADIN = frozenset(
+    "hi dear thanks thank hello hey contact ask call email ping notify notified escalated from by to cc meeting review approved".split()
 )
 # code_words.txt: lowercase words frequent in real source code (else, will, case, mark), counted over the dev
 # environment's site-packages, not the eval data. A name that is also such a word needs a known, uncommon partner.
@@ -96,6 +155,11 @@ def wordlist(resource: str) -> frozenset[str]:
     return frozenset(files("inconnu").joinpath("data", resource).read_text().split())
 
 
+_FIRST_NAMES = wordlist("first_names.txt")
+_SURNAMES = wordlist("surnames.txt")
+_CODE_WORDS = wordlist("code_words.txt")
+
+
 def _fold(word: str) -> str:
     if word.isascii():
         return word.lower()
@@ -104,15 +168,14 @@ def _fold(word: str) -> str:
     )
 
 
-def _known(word: str, resource: str) -> bool:
-    names = wordlist(resource)
+def _in_set(word: str, names: frozenset[str]) -> bool:
     return _fold(word) in names or (
         "-" in word and _fold(word.split("-", 1)[0]) in names
     )
 
 
 def _common(word: str) -> bool:
-    return _fold(word) in wordlist("code_words.txt")
+    return _fold(word) in _CODE_WORDS
 
 
 def _unicode_name(value: str) -> bool:
@@ -145,7 +208,7 @@ def _acronym(word: str) -> bool:
 def _team_subject(value: str) -> bool:
     """Keep a subject only when it carries evidence of an organizational role."""
     if value.islower() and SLUG.fullmatch(value):
-        parts = re.split(r"[-_/]", value.removeprefix("@"))
+        parts = _SLUG_SPLIT.split(value.removeprefix("@"))
         if "/" in value or (
             len(parts) > 1
             and (
@@ -185,10 +248,39 @@ def _person_subject(subject: str, title: str | None) -> bool:
         return True
     words = subject.split()
     first, last = words[0], words[-1]
-    if _common(first) and not (_known(last, "surnames.txt") and not _common(last)):
+    if _common(first):
+        if _in_set(last, _SURNAMES) and not _common(last):
+            return True
+        # Known first name colliding with a code word (Max, Mark, Dev) followed by an uncommon TitleCase surname.
+        if (
+            len(words) >= 2
+            and first[0].isupper()
+            and last[0].isupper()
+            and _in_set(first, _FIRST_NAMES)
+            and not _common(last)
+            and last not in NOT_SURNAME
+            and last.casefold() not in TEAM_NOUNS
+        ):
+            return True
         return False
     # ASCII needs a cased multi-word name or a known first name.
-    return (first[0].isupper() and len(words) > 1) or _known(first, "first_names.txt")
+    return (first[0].isupper() and len(words) > 1) or _in_set(first, _FIRST_NAMES)
+
+
+def _extend_span(text: str, end: int) -> int:
+    # Handle MENTION stopping at '.' inside post-nominals such as "Ph.D.", "Jr.", "Sr.", "MBA.".
+    if text[end : end + 3] == ".D." and text[max(0, end - 2) : end] == "Ph":
+        end += 3
+    elif text[end : end + 1] == "." and (
+        text[max(0, end - 2) : end] in {"Jr", "Sr"}
+        or text[max(0, end - 3) : end] == "MBA"
+    ):
+        end += 1
+    if m_post := POST_NOMINAL.match(text, end):
+        end = m_post.end()
+    if m_part := TRAILING_PARTICLE.match(text, end):
+        end = m_part.end()
+    return end
 
 
 def _mentions(text: str):
@@ -208,13 +300,21 @@ def _mentions(text: str):
         for i, word in enumerate(words[1:5], 1):
             current = word.group()
             if (
-                current.islower()
+                (current.islower() or current in ("'t", "'s"))
                 and current.casefold() not in TEAM_NOUNS
                 and not org_head
             ):
                 if cased_start and not (
                     i + 1 < len(words)
-                    and GAP.fullmatch(raw, words[i - 1].end(), words[i + 1].start())
+                    and (
+                        GAP.fullmatch(raw, words[i - 1].end(), words[i + 1].start())
+                        or (
+                            i + 2 < len(words)
+                            and GAP.fullmatch(
+                                raw, words[i - 1].end(), words[i + 2].start()
+                            )
+                        )
+                    )
                 ):
                     break
                 if not (cased_start or title) and _team_subject(raw[:end]):
@@ -226,125 +326,187 @@ def _mentions(text: str):
         subject = raw[:end]
         team = not title and _team_subject(subject)
         if team or _person_subject(subject, title):
+            span_end = m.start("subject") + end
+            if not team:
+                span_end = _extend_span(text, span_end)
             yield (
                 m.start("title") if title else m.start("subject"),
-                m.start("subject") + end,
+                span_end,
                 team,
             )
 
 
-def _words_outside_teams(text: str, teams: list[tuple[int, int]]):
-    end = 0
-    for start, stop in teams:
-        yield from WORD.finditer(text, end, start)
-        end = stop
-    yield from WORD.finditer(text, end)
+def _bare_name_column(stripped: str, words: list[str]) -> bool:
+    """Two or three TitleCase words (with optional lowercase name particles) in a bare 'name' column."""
+    tokens = stripped.split()
+    if not 2 <= len(tokens) <= 4 or len(" ".join(words)) < len(stripped) - 2:
+        return False
+    cap_words = 0
+    for tok in tokens:
+        if tok in PARTICLES:
+            continue
+        if not (tok[0].isupper() and any(c.islower() for c in tok[1:])):
+            return False
+        low = _fold(tok)
+        if (
+            tok.capitalize() in NOT_SURNAME
+            or low in _CODE_WORDS
+            or tok.casefold() in TEAM_NOUNS
+            or low in _NON_PERSON_NAME_WORDS
+        ):
+            return False
+        if (
+            low not in _FIRST_NAMES
+            and low not in _SURNAMES
+            and (
+                "-" in tok
+                and any(
+                    p in _CODE_WORDS or p in _NON_PERSON_NAME_WORDS
+                    for p in low.split("-")
+                )
+                or low.endswith(_NON_PERSON_NAME_SUFFIXES)
+            )
+        ):
+            return False
+        cap_words += 1
+    return cap_words >= 2
 
 
-def find(text: str, key: str | None):
-    """Yield (start, end, type, confidence, detector) candidates."""
-    if key:
-        lower_key = key.lower()
-        if lower_key != key:
-            lower_key = CAMEL.sub("_", key).lower()
-        parts = lower_key.split(".")
-        key = parts[-1]
-        if TEAM_COLUMN.fullmatch(key) or (
-            key in {"name", "slug", "handle", "display_name"}
-            and len(parts) > 1
-            and TEAM_COLUMN.fullmatch(parts[-2])
-        ):
-            return
-        if key == "assignee_type" and text.strip().casefold() in TEAM_NOUNS:
-            return
-        if key == "name" and any(
-            p
-            in {
-                "companies",
-                "company",
-                "organizations",
-                "organization",
-                "organisation",
-                "org",
-                "tenants",
-                "tenant",
-                "vendors",
-                "vendor",
-                "employer",
-            }
-            for p in parts[-2:-1]  # the qualifier right before name, not every ancestor
-        ):
-            return
-    if key and COMPANY_KEY.search(key):
+def _collect(
+    text: str,
+    lower: str,
+    is_ascii: bool,
+    key: str | None,
+    key_info: KeyInfo,
+    out: list[tuple],
+) -> None:
+    """Append person-name candidates to out."""
+    if key_info.person_skip:
         return
-    if key and NAME_KEY.match(key):
+    if key_info.is_assignee_type and text.strip().casefold() in TEAM_NOUNS:
+        return
+    if key_info.is_name:
         stripped = text.strip()
         words = ANY_CASE_WORD.findall(
             stripped
         )  # name columns also hold JOHN SMITH and john smith
-        named = (
-            key.lower() != "name"
-        )  # a bare "name" column also holds projects, rules and companies
+        named = key_info.is_named_col
         unicode_name = (
             named
             and not stripped.isascii()
             and _unicode_name(stripped)
             and not any(w.capitalize() in NOT_SURNAME for w in stripped.split())
         )
-        if unicode_name or (
-            1 <= len(words) <= 5
-            and len(" ".join(words)) >= len(stripped) - 8
-            and not any(
-                w.capitalize() in NOT_SURNAME for w in words
-            )  # Acme Corp under full_name
-            and (
-                (
-                    len(words) == 1  # one name part, not a role such as owner: service
-                    and key.removesuffix("name").rstrip("_")
-                    in {"first", "last", "given", "family", "sur"}
+        if (
+            unicode_name
+            or (not named and _bare_name_column(stripped, words))
+            or (
+                1 <= len(words) <= 5
+                and len(" ".join(words)) >= len(stripped) - 8
+                and not any(
+                    w.capitalize() in NOT_SURNAME for w in words
+                )  # Acme Corp under full_name
+                and (
+                    (len(words) == 1 and key_info.is_single_name_part)
+                    or _in_set(words[0], _FIRST_NAMES)
+                    or (len(words) >= 2 and (named or _in_set(words[-1], _SURNAMES)))
                 )
-                or _known(words[0], "first_names.txt")
-                or (len(words) >= 2 and (named or _known(words[-1], "surnames.txt")))
             )
         ):
             start = text.index(stripped)
-            yield start, start + len(stripped), "PERSON", 0.9, "names"
+            out.append((start, start + len(stripped), "PERSON", 0.9, "names"))
             return
+
     # Every prose match needs whitespace between a cue, title, or name words.
-    if len(text.split(maxsplit=1)) < 2:
+    if " " not in text and _HAS_WS.search(text) is None:
         return
     # Use the ASCII cue check only on ASCII input. Unicode case-insensitive
     # matches and whitespace go through the original matcher.
-    lower = text.lower() if text.isascii() else None
-    has_cue = lower is None or ASCII_MENTION_CUE.search(lower) is not None
-    teams = []
+    if not is_ascii:
+        has_cue = True
+    elif (
+        ":" in lower
+        or " by" in lower
+        or "hi" in lower
+        or "cc" in lower
+        or "dear" in lower
+        or "thanks" in lower
+        or "assigned to" in lower
+    ):
+        has_cue = ASCII_MENTION_CUE.search(lower) is not None
+    else:
+        has_cue = False
+    teams: list[tuple[int, int]] = []
     if has_cue:
         for start, end, team in _mentions(text):
             if team:
                 teams.append((start, end))
             else:
-                yield start, end, "PERSON", 0.85, "names"
-    if lower == text:  # WORD always starts with an uppercase letter.
+                out.append((start, end, "PERSON", 0.85, "names"))
+    if is_ascii and lower == text:  # WORD always starts with an uppercase letter.
         return
-    word_pattern = WORD if lower is None else ASCII_WORD
-    words = list(
-        _words_outside_teams(text, teams) if teams else word_pattern.finditer(text)
-    )
+
+    word_pattern = ASCII_WORD if is_ascii else WORD
+    if teams:
+        words_m: list[re.Match[str]] = []
+        pos = 0
+        for s, e in teams:
+            for m in word_pattern.finditer(text, pos, s):
+                st = m.start()
+                if (
+                    not is_ascii
+                    or st == 0
+                    or not (text[st - 1].isalnum() or text[st - 1] == "_")
+                ):
+                    words_m.append(m)
+            pos = e
+        for m in word_pattern.finditer(text, pos):
+            st = m.start()
+            if (
+                not is_ascii
+                or st == 0
+                or not (text[st - 1].isalnum() or text[st - 1] == "_")
+            ):
+                words_m.append(m)
+    else:
+        if is_ascii:
+            words_m = [
+                m
+                for m in word_pattern.finditer(text)
+                if (st := m.start()) == 0
+                or not (text[st - 1].isalnum() or text[st - 1] == "_")
+            ]
+        else:
+            words_m = list(word_pattern.finditer(text))
+        if not words_m:
+            return
+        if len(words_m) == 1:
+            # A single capitalized word can only match if preceded by a title (e.g. "Dr Li").
+            first_w = words_m[0]
+            start = first_w.start()
+            if start and text[start - 1].isspace():
+                title = TITLE.search(text, max(0, start - 14), start)
+                if title:
+                    end = _extend_span(text, first_w.end())
+                    out.append((title.start(), end, "PERSON", 0.9, "names"))
+            return
+
+    n_words = len(words_m)
     i = 0
-    while i < len(words):
-        word = words[i]
+    while i < n_words:
+        word = words_m[i]
         start = word.start()
         # The longest run of capitalized words joined by name gaps, up to four.
         j = i
         while (
-            j + 1 < len(words)
+            j + 1 < n_words
             and j - i < 3
-            and text[words[j].end()].isspace()
-            and GAP.fullmatch(text, words[j].end(), words[j + 1].start())
+            and text[words_m[j].end()].isspace()
+            and GAP.fullmatch(text, words_m[j].end(), words_m[j + 1].start())
         ):
             j += 1
         title = (
-            TITLE.search(text, max(0, start - 8), start)
+            TITLE.search(text, max(0, start - 14), start)
             if start and text[start - 1].isspace()
             else None
         )
@@ -353,49 +515,72 @@ def find(text: str, key: str | None):
             last = i
             while (
                 last < j
-                and any(
-                    _known(words[last + 1].group(), r)
-                    for r in ("first_names.txt", "surnames.txt")
+                and (
+                    _in_set(words_m[last + 1].group(), _FIRST_NAMES)
+                    or _in_set(words_m[last + 1].group(), _SURNAMES)
                 )
-                and not _common(words[last + 1].group())
+                and not _common(words_m[last + 1].group())
             ):
                 last += 1
-            # A title and known first name can introduce an unlisted surname that ends the line.
+            # A title can introduce an unlisted surname when it closes the capitalized run or clause.
             if (
                 last == i
                 and j > i
-                and _known(word.group(), "first_names.txt")
+                and words_m[i + 1].group() not in NOT_SURNAME
+                and not _common(words_m[i + 1].group())
                 and not _common(word.group())
-                and words[i + 1].group() not in NOT_SURNAME
-                and not _common(words[i + 1].group())
-                and NAME_END.match(text, words[i + 1].end())
+                and word.group() not in NOT_SURNAME
+                and (
+                    j == i + 1
+                    or (
+                        _in_set(word.group(), _FIRST_NAMES)
+                        and NAME_END.match(text, words_m[i + 1].end()) is not None
+                    )
+                )
             ):
                 last = i + 1
-            yield title.start(), words[last].end(), "PERSON", 0.9, "names"
+            end = _extend_span(text, words_m[last].end())
+            out.append((title.start(), end, "PERSON", 0.9, "names"))
             i = last + 1
             continue
         if j == i:
             i += 1
             continue
-        first, last = word.group(), words[j].group()
+        # Don't let post-nominal heads ("Ph" in "Ph.D.", "Jr" in "Jr.", "Sr" in "Sr.") replace the surname.
+        post_trimmed = 0
+        if (
+            j > i
+            and words_m[j].group() in _POST_NOMINAL_HEADS
+            and POST_NOMINAL.match(text, words_m[j - 1].end()) is not None
+        ):
+            j -= 1
+            post_trimmed = 1
+        if j == i:
+            i += 1
+            continue
+        first, last_w = word.group(), words_m[j].group()
         if first.lower() in {"hi", "dear", "thanks"} and j > i + 1:
             i += 1
             continue
-        if last in NOT_SURNAME or text[words[j].end() : words[j].end() + 2] == " &":
+        if (
+            last_w in NOT_SURNAME
+            or text[words_m[j].end() : words_m[j].end() + 2] == " &"
+            or CORP_SUFFIX.match(text, words_m[j].end()) is not None
+        ):
             i = j + 1
             continue
-        known_first, known_last = (
-            _known(first, "first_names.txt"),
-            _known(last, "surnames.txt") and not _common(last),
-        )
+        known_first = _in_set(first, _FIRST_NAMES)
+        known_last = _in_set(last_w, _SURNAMES) and not _common(last_w)
         if (
             not known_first
             and j > i + 1
-            and _known(words[i + 1].group(), "first_names.txt")
+            and (_common(first) or first.lower() in _PROSE_LEADIN)
+            and _in_set(words_m[i + 1].group(), _FIRST_NAMES)
         ):
             i += 1  # "Thanks Maria Gonzalez": start the name at Maria
             continue
-        if not known_last and _common(first) or not known_first and _common(last):
+        end = _extend_span(text, words_m[j].end())
+        if not known_last and _common(first) or not known_first and _common(last_w):
             conf = 0.0
         elif (
             has_cue
@@ -405,12 +590,26 @@ def find(text: str, key: str | None):
             conf = 0.85
         elif known_first:
             conf = 0.9 if known_last else 0.7
+        elif known_last:
+            conf = 0.6  # unknown first name before a known surname: uncertain
+        elif (
+            first not in NOT_SURNAME
+            and first.casefold() not in TEAM_NOUNS
+            and last_w.casefold() not in TEAM_NOUNS
+            and HUMAN_ACTION_AFTER.match(text, end) is not None
+        ):
+            conf = 0.75
         else:
-            conf = (
-                0.6 if known_last else 0.0
-            )  # unknown first name before a known surname: uncertain
+            conf = 0.0
         if conf:
-            yield start, words[j].end(), "PERSON", conf, "names"
-            i = j + 1
+            out.append((start, end, "PERSON", conf, "names"))
+            i = j + 1 + post_trimmed
         else:
             i += 1
+
+
+def find(text: str, key: str | None):
+    """Yield (start, end, type, confidence, detector) candidates."""
+    out: list[tuple] = []
+    _collect(text, text.lower(), text.isascii(), key, classify_key(key), out)
+    yield from out

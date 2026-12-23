@@ -12,6 +12,23 @@ import json
 import re
 from urllib.parse import unquote
 
+from ._keys import (
+    CAMEL as CAMEL,
+)
+from ._keys import (
+    KEYWORD as KEYWORD,
+)
+from ._keys import (
+    SECRET_KEY as SECRET_KEY,
+)
+from ._keys import (
+    SESSION_KEY as SESSION_KEY,
+)
+from ._keys import (
+    KeyInfo,
+    classify_key,
+)
+
 URL_USERINFO_PREFIX = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]{1,20}://[^\s:/@?#]{0,64}:")
 
 # (kind, pattern, confidence, literals). The secret is group "s" when present, else the whole match.
@@ -69,14 +86,14 @@ RULES = [
     ("google-api-key", r"\bAIza[0-9A-Za-z_-]{35}(?![\w-])", 0.95, ("AIza",)),
     ("npm-token", r"\bnpm_[A-Za-z0-9]{36}\b", 0.97, ("npm_",)),
     ("pypi-token", r"\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}", 0.99, ("pypi-",)),
-    ("sendgrid-key", r"\bSG\.[\w-]{22}\.[\w-]{43}\b", 0.99, ("SG.",)),
+    ("sendgrid-key", r"\bSG\.[\w-]{22}\.[\w-]{43}(?![\w-])", 0.99, ("SG.",)),
     (
         "jwt",
         # The header is a JSON object: base64url of "{" plus a quote or whitespace is ey or ew. Starting only
         # there, or after a dot, keeps the scan linear with unbounded segments.
         r"(?<![\w-])e[wy][A-Za-z0-9_-]+\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*(?![\w-])",
         0.95,
-        (".",),
+        ("ey", "ew"),
     ),
     (
         "password-hash",
@@ -102,14 +119,31 @@ RULES = [
     (kind, re.compile(pattern), conf, tuple(lit.lower() for lit in literals))
     for kind, pattern, conf, literals in RULES
 ]
+# Split fast-dispatched rules (excluding jwt and url-password handled directly).
+_JWT_RULE = next(pattern for kind, pattern, *_ in RULES if kind == "jwt")
+_URL_PW_RULE = next(pattern for kind, pattern, *_ in RULES if kind == "url-password")
+URL_PASSWORD = _URL_PW_RULE
+_OTHER_RULES = tuple(
+    (
+        kind,
+        pattern,
+        conf,
+        "s" if "s" in pattern.groupindex else 0,
+        literals,
+    )
+    for kind, pattern, conf, literals in RULES
+    if kind not in ("jwt", "url-password")
+)
+
 # Compact JWE: protected header, encrypted key (empty for direct encryption), IV, ciphertext, tag.
+# A JSON object header must start with '{' or JSON whitespace in base64url.
+_JWE_HEADER_START = r"(?:e[wy3]|I[ACFH]|C[QSVXgiln]|D[QSVX])"
 JWE = re.compile(
-    r"(?<![\w.-])(?P<header>[A-Za-z0-9_-]{2,4096})\.[A-Za-z0-9_-]*\."
+    rf"(?<![\w.-])(?P<header>{_JWE_HEADER_START}[A-Za-z0-9_-]{{0,4094}})\.[A-Za-z0-9_-]*\."
     r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+(?![\w=-]|\.[\w.-])"
 )
 PEM_BEGIN = re.compile(r"-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----")
 PEM_END = re.compile(r"-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----")
-URL_PASSWORD = next(pattern for kind, pattern, *_ in RULES if kind == "url-password")
 # Backticks and trailing ,;)}] belong to the surrounding prose or code, as for bare key=value values.
 URL = re.compile(
     r"\b[A-Za-z][A-Za-z0-9+.-]{1,20}://(?:[^\s\"'<>\x60,;)}\]]|[,;)}\]](?=[^\s\"'<>\x60,;)}\]]))+"
@@ -122,40 +156,51 @@ COOKIE_PAIR = re.compile(
     r'(?m)(?:^|;)[^\S\n]*(?P<key>[^\s=;]+)[^\S\r\n]*=[^\S\r\n]*(?:"(?P<dq>(?:\\[^\r\n]|[^"\\\r\n])*)"(?=\s*(?:;|$))'
     r'|"(?P<unclosed>[^\r\n]*)|(?P<bare>[^;\r\n]*))'
 )
-SESSION_KEY = re.compile(
-    r"(?i)(?:^|[_.-])(?:session|sessionid|jsessionid|phpsessid|connect\.sid|asp\.net_sessionid)$"
-)
 COOKIE_PREFERENCES = frozenset({"theme", "locale", "language", "color_scheme"})
 COOKIE_ATTRIBUTES = frozenset(
     {"path", "domain", "expires", "max-age", "samesite", "priority"}
 )
 # host:8080/path?x=a@b (or ?, #): a port then a path, query or fragment, not user:password@host
 URL_PORT = re.compile(r"\d+[/#?]")
-KEYWORD_LITERALS = (
-    "pass",
-    "pwd",
-    "secret",
-    "token",
-    "key",
-    "credential",
-    "session",
-    "cookie",
-    "signature",
+_NON_WS = re.compile(r"\S+")
+
+# Split fast C-level prefilters:
+# 1. Case-sensitive provider token prefixes (hits <1% of clean cells; excludes URLs and keywords).
+_PROV_CS = re.compile(
+    r"\$(?:2|argon2)|_(?:live_|test_)|A(?:3T|BIA|CCA|Iza|KIA|SIA)|bcrypt_"
+    r"|g(?:h[oprus]_|ithub_pat_|l(?:cbt-|dt-|p(?:at-|tt-)|rt-))"
+    r"|npm_|p(?:bkdf2_|ypi-)|s(?:crypt\$|k-)|SG\.|whsec_|xox"
+)
+# 2. Keyword/auth literals checked only when '=' or ':' is present.
+_KW_PREFILTER = re.compile(
+    r"c(?:ookie|redential)|key|p(?:ass|wd)|s(?:e(?:cret|ssion)|ignature)|token"
+)
+_URL_WEBHOOK_RULES = tuple(
+    item for item in _OTHER_RULES if item[0] in ("slack-webhook", "discord-webhook")
+)
+_AUTH_HEADER_RULES = tuple(
+    item for item in _OTHER_RULES if item[0] in ("bearer", "basic-auth")
+)
+_TOKEN_RULES = tuple(
+    item
+    for item in _OTHER_RULES
+    if item[0] not in ("slack-webhook", "discord-webhook", "bearer", "basic-auth")
 )
 
-# Key names whose values are secrets. The key must end with the keyword: token_count and passwords_match do not.
-KEYWORD = (
-    r"(?:passphrase|passw(?:or)?d|passwd|pwd|pass|secret|token|api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key"
-    r"|account[_-]?key|signing[_-]?key|encryption[_-]?key|master[_-]?key|auth[_-]?key|client[_-]?secret|credentials?"
-    r"|session(?:[_-]?(?:id|key))?|cookie|signature)"
+# Fast keyword-first anchor on lowercased text (used when len(lower) == len(text)),
+# plus a case-insensitive fallback on text for length-expanding Unicode codepoints such as 'İ'.
+_KW_ASSIGN_PAT = (
+    rf"(?P<kw>{KEYWORD})(?![A-Za-z0-9_-])[\"']?\s*(?::=|=>|=|:(?=[\s\"'\x60]))"
 )
-SECRET_KEY = re.compile(
-    rf"(?:^|[^a-z0-9])(?:{KEYWORD}|authorization)$"
-)  # matched against a snake_cased, lowercased key
-CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
-KEY_VALUE = re.compile(
-    rf"(?<![A-Za-z0-9])(?P<key>(?:[\w.-]{{0,48}}?(?:[_.-]|(?<=[a-z0-9])(?=[A-Z])))?(?i:{KEYWORD}))(?![\w-])[\"']?\s*(?::=|=>|=|:(?=[\s\"'\x60]))\s*"
-    r"(?:\"(?P<dq>(?:[^\"\\\n]|\\.?)*)(?:\"|(?=\n|\Z))"
+_KW_ASSIGN = re.compile(
+    rf"(?P<kw>{KEYWORD})(?![a-z0-9_-])[\"']?\s*(?::=|=>|=|:(?=[\s\"'\x60]))"
+)
+_KW_ASSIGN_CI = re.compile(_KW_ASSIGN_PAT, re.IGNORECASE)
+_KV_PREFIX = re.compile(
+    r"(?:^|(?<![A-Za-z0-9]))(?:[\w.-]{0,48}?(?:[_.-]|(?<=[a-z0-9])))?$"
+)
+_KV_VALUE = re.compile(
+    r"\s*(?:\"(?P<dq>(?:[^\"\\\n]|\\.?)*)(?:\"|(?=\n|\Z))"
     r"|'(?P<sq>(?:[^'\\\n]|\\.?)*)(?:'|(?=\n|\Z))"
     r"|\x60(?P<bq>[^\x60\n]*)(?:\x60|(?=\n|\Z))"
     r"|(?P<bare>(?:[^\s\"'\x60,;)}\]<>]|[,;)}\]](?=[^\s\"'\x60,;)}\]]))+))"
@@ -170,21 +215,24 @@ BRACKET_PLACEHOLDER = re.compile(
     r"(?i)\[(?:SECRET:[a-z-]+|REDACTED|EMAIL|PHONE|IP|SSN|CARD|IBAN|PERSON)\]"
 )
 PLACEHOLDER = re.compile(
-    r"(?i)^(?:|none|null|nil|undefined|true|false|str|string|int|bool|bytes|any|optional\[.*|secret|password|token|"
-    r"changeme|redacted|hidden|example|test|xxx+|\*+|\.{3}|<[^>]*>|\$\{[^}]*\}?|\{\{.*\}\}|%\(?\w*\)?s|\$\w+)$"
+    r"^(?:(?i:none|null|nil|undefined|true|false|str|string|int|bool|bytes|any|optional\[.*|secret|password|token|"
+    r"changeme|redacted|hidden|example|test|xxx+)|\*+|\.{3}|<[^>]*>|\$\{[^}]*\}?|\{\{.*\}\}|%\(?\w*\)?s|"
+    r"\$[A-Z][A-Z0-9_]*|\$[a-z][a-z_]*|)$"
 )
-# get_secret(), os.environ[...]: code with or without spaces around the operator
-CODE_CALL = re.compile(r"\w[(\[]")
+# get_secret(), os.environ[...], $(gh ...): code calls/subscripts and shell command substitution,
+# not random passwords that merely contain a '(' somewhere in the middle.
+CODE_CALL = re.compile(
+    r"^(?:(?:[a-z_][a-z0-9_]*|[A-Z][a-zA-Z_]*)(?:\.[A-Za-z_][A-Za-z0-9_]*)*[(\[][A-Za-z0-9_.'\"$\[\]()\s-]*"
+    r"|\$\([A-Za-z_][\w.-]*)$"
+)
 CODE_VALUE = re.compile(
     r":$|^(?:os|process|self|this|config|settings|env|request|req|ctx|params|args|kwargs|cls)\."
 )
+_ALPHA_UNDER = re.compile(r"[A-Za-z_]+")
 
 
 def secret_key(key: str | None) -> bool:
-    component = key.rsplit(".", 1)[-1] if key else ""
-    return 0 < len(component) <= 64 and bool(
-        SECRET_KEY.search(CAMEL.sub("_", component).lower()) or SESSION_KEY.search(key)
-    )
+    return classify_key(key).is_secret
 
 
 def value_confidence(value: str, quoted: bool, code_assignment: bool = False) -> float:
@@ -196,11 +244,11 @@ def value_confidence(value: str, quoted: bool, code_assignment: bool = False) ->
         if len(value) < 4:
             return 0.5  # a short literal under a secret name (a PIN, "abc"): uncertain
         return 0.9 if len(value) >= 8 or not value.isalpha() else 0.7
-    if CODE_CALL.search(value) or (code_assignment and CODE_VALUE.search(value)):
-        return 0.0  # os.environ[...], get_secret(), settings.TOKEN
+    if CODE_CALL.match(value) or (code_assignment and CODE_VALUE.search(value)):
+        return 0.0  # os.environ[...], get_secret(), settings.TOKEN, $(gh ...)
     if value.isdigit():
         return 0.6 if len(value) >= 6 else 0.9
-    if re.fullmatch(r"[A-Za-z_]+", value):
+    if _ALPHA_UNDER.fullmatch(value):
         if secret_key(value):
             return 0.0  # passwd = passwd + ...: the variable itself, not a literal
         return 0.5  # a bare word (PASSWORD=hunter, id-token: write, password=access): uncertain, still redacted
@@ -217,6 +265,8 @@ def _jwe_spans(text: str):
             raw = base64.b64decode(
                 encoded + "=" * (-len(encoded) % 4), altchars=b"-_", validate=True
             )
+            if not raw.lstrip().startswith(b"{"):
+                continue
             header = json.loads(raw.decode("utf-8"))
         except (ValueError, RecursionError):
             continue
@@ -228,9 +278,9 @@ def _jwe_spans(text: str):
 
 def url_password_candidates(text: str):
     """Try a full password match at most once per non-whitespace token."""
-    if "@" not in text:
+    if "@" not in text or "://" not in text:
         return
-    for token in re.finditer(r"\S+", text):
+    for token in _NON_WS.finditer(text):
         at = text.rfind("@", token.start(), token.end())
         if at <= token.start():
             continue
@@ -258,17 +308,20 @@ def _jwt(value: str) -> bool:
     """Recognize JSON claims, including whitespace and short payloads; no signature verification."""
     header, payload, signature = value.split(".")
     try:
-        decoded = [
-            json.loads(
-                base64.b64decode(
-                    part + "=" * (-len(part) % 4), altchars=b"-_", validate=True
-                )
-            )
-            for part in (header, payload)
-        ]
+        raw_h = base64.b64decode(
+            header + "=" * (-len(header) % 4), altchars=b"-_", validate=True
+        )
+        if not raw_h.lstrip().startswith(b"{"):
+            return False
+        raw_p = base64.b64decode(
+            payload + "=" * (-len(payload) % 4), altchars=b"-_", validate=True
+        )
+        if not raw_p.lstrip().startswith(b"{"):
+            return False
+        head = json.loads(raw_h)
+        claims = json.loads(raw_p)
     except (ValueError, binascii.Error, UnicodeDecodeError, RecursionError):
         return False
-    head, claims = decoded
     return (
         isinstance(head, dict)
         and isinstance(head.get("alg"), str)
@@ -280,7 +333,9 @@ def _jwt(value: str) -> bool:
 
 def _query_secrets(text: str):
     """(start, end, confidence) of each secret-named parameter value; confidence is 0 for a placeholder."""
-    for url in URL.finditer(text) if "://" in text and "?" in text else ():
+    if "://" not in text or "?" not in text:
+        return
+    for url in URL.finditer(text):
         query = url.group().find("?")
         if query < 0:
             continue
@@ -293,27 +348,91 @@ def _query_secrets(text: str):
                 yield start + m.start("s"), start + m.end("s"), conf
 
 
-def _cookie_ranges(text: str, key: str | None):
+def _cookie_ranges(text: str, lower: str, key_info: KeyInfo):
     ranges = (
         [(*m.span("s"), bool(m.group("set"))) for m in COOKIE_HEADER.finditer(text)]
-        if "cookie" in text.lower()
+        if "cookie" in lower
         else []
     )
-    if (
-        key
-        and key.lower().replace("_", "-") in {"cookie", "set-cookie"}
-        and COOKIE_PAIR.match(text)
-    ):
-        ranges.append((0, len(text), key.lower() != "cookie"))
+    if key_info.is_cookie and COOKIE_PAIR.match(text):
+        ranges.append((0, len(text), key_info.is_set_cookie))
     return ranges
 
 
-def find(text: str, key: str | None):
-    """Yield (start, end, type, confidence, detector) candidates."""
-    lower = text.lower()
-    for start, end in _jwe_spans(text):
-        yield start, end, "SECRET:jwe", 0.95, "rule"
-    cookie_ranges = _cookie_ranges(text, key)
+def _has_valid_key_prefix(text: str, kw_start: int) -> bool:
+    """Verify the keyword at kw_start starts a valid key name (boundary, delimiter, or camelCase)."""
+    if kw_start == 0:
+        return True
+    prev = text[kw_start - 1]
+    if not prev.isalnum():
+        if prev in "_.-":
+            # Ensure the preceding key segment isn't longer than 48 chars before a non-alnum boundary.
+            scan_start = max(0, kw_start - 49)
+            return _KV_PREFIX.search(text, scan_start, kw_start) is not None
+        return True
+    # Preceded by alphanumeric: valid only at a camelCase boundary (lower/digit -> Upper) within 48 chars.
+    if text[kw_start].isupper() and (prev.islower() or prev.isdigit()):
+        scan_start = max(0, kw_start - 49)
+        return _KV_PREFIX.search(text, scan_start, kw_start) is not None
+    return False
+
+
+def _collect(
+    text: str,
+    lower: str,
+    key: str | None,
+    key_info: KeyInfo,
+    out: list[tuple],
+) -> list[tuple[int, int]] | None:
+    """Append credential candidates to out; return URL-password spans if computed."""
+    has_dot = "." in text
+    has_eq_col = "=" in text or ":" in text
+    has_prov = (
+        "_" in text
+        or "-" in text
+        or "$" in text
+        or "A" in text
+        or "SG." in text
+        or "xox" in text
+    ) and _PROV_CS.search(text) is not None
+
+    if has_dot:
+        if text.count(".") >= 4:
+            for start, end in _jwe_spans(text):
+                out.append((start, end, "SECRET:jwe", 0.95, "rule"))
+        if "ey" in text or "ew" in text:
+            for m in _JWT_RULE.finditer(text):
+                if _jwt(m.group()):
+                    out.append((m.start(), m.end(), "SECRET:jwt", 0.95, "rule"))
+
+    if has_prov:
+        for kind, pattern, conf, group, literals in _TOKEN_RULES:
+            for lit in literals:
+                if lit in lower:
+                    for m in pattern.finditer(text):
+                        s, e = m.span(group)
+                        if s < e:
+                            out.append((s, e, f"SECRET:{kind}", conf, "rule"))
+                    break
+
+    if "-----" in text and "private key" in lower:
+        for start, end in _private_keys(text):
+            out.append((start, end, "SECRET:private-key", 0.99, "rule"))
+    if "earer" in lower or "basic" in lower:
+        for kind, pattern, conf, group, literals in _AUTH_HEADER_RULES:
+            for lit in literals:
+                if lit in lower:
+                    for m in pattern.finditer(text):
+                        s, e = m.span(group)
+                        if s < e:
+                            out.append((s, e, f"SECRET:{kind}", conf, "rule"))
+                    break
+
+    cookie_ranges = (
+        _cookie_ranges(text, lower, key_info)
+        if ((has_eq_col and "cookie" in lower) or key_info.is_cookie)
+        else []
+    )
     for start, end, set_cookie in cookie_ranges:
         for i, m in enumerate(COOKIE_PAIR.finditer(text[start:end])):
             name = m.group("key").lower()
@@ -325,70 +444,101 @@ def find(text: str, key: str | None):
             if m.lastgroup == "bare":
                 b = a + len(m.group("bare").rstrip())
             if a < b and value_confidence(text[start + a : start + b], quoted=True):
-                yield start + a, start + b, "SECRET:cookie", 0.97, "rule"
-    query_secrets = list(_query_secrets(text))
-    for start, end, conf in query_secrets:
-        if conf:
-            yield start, end, "SECRET:url-query", 0.97, "rule"
-    if "private key" in lower:
-        for start, end in _private_keys(text):
-            yield start, end, "SECRET:private-key", 0.99, "rule"
-    for kind, pattern, conf, literals in RULES:
-        if not any(literal in lower for literal in literals):
-            continue
-        group = "s" if "s" in pattern.groupindex else 0
-        matches = (
-            url_password_candidates(text)
-            if kind == "url-password"
-            else pattern.finditer(text)
-        )
-        for m in matches:
-            if kind == "jwt" and not _jwt(m.group()):
-                continue
-            if m.start(group) < m.end(group):
-                yield m.start(group), m.end(group), f"SECRET:{kind}", conf, "rule"
-    if "passphrase" in lower:
-        for m in PASSPHRASE_LINE.finditer(text):
-            value = m.group(1).rstrip()
-            if conf := value_confidence(value, quoted=False):
-                yield (
-                    m.start(1),
-                    m.start(1) + len(value),
-                    "SECRET:generic",
-                    conf,
-                    "keyword",
+                out.append((start + a, start + b, "SECRET:cookie", 0.97, "rule"))
+
+    url_pw_spans: list[tuple[int, int]] | None = None
+    if has_eq_col:
+        query_secrets: list[tuple[int, int, float]] = []
+        if "://" in text:
+            if "hooks.slack.com" in lower or "discord" in lower:
+                for kind, pattern, conf, group, literals in _URL_WEBHOOK_RULES:
+                    for lit in literals:
+                        if lit in lower:
+                            for m in pattern.finditer(text):
+                                s, e = m.span(group)
+                                if s < e:
+                                    out.append((s, e, f"SECRET:{kind}", conf, "rule"))
+                            break
+            if "?" in text:
+                query_secrets = list(_query_secrets(text))
+                for start, end, conf in query_secrets:
+                    if conf:
+                        out.append((start, end, "SECRET:url-query", 0.97, "rule"))
+            if "@" in text:
+                url_pw_spans = []
+                for m in url_password_candidates(text):
+                    s, e = m.span("s")
+                    if s < e:
+                        url_pw_spans.append((s, e))
+                        out.append((s, e, "SECRET:url-password", 0.97, "rule"))
+        if _KW_PREFILTER.search(lower) is not None:
+            if "passphrase" in lower:
+                for m in PASSPHRASE_LINE.finditer(text):
+                    value = m.group(1).rstrip()
+                    if conf := value_confidence(value, quoted=False):
+                        out.append(
+                            (
+                                m.start(1),
+                                m.start(1) + len(value),
+                                "SECRET:generic",
+                                conf,
+                                "keyword",
+                            )
+                        )
+            kw_search, kw_target = (
+                (_KW_ASSIGN.search, lower)
+                if len(lower) == len(text)
+                else (_KW_ASSIGN_CI.search, text)
+            )
+            pos = 0
+            while (m := kw_search(kw_target, pos)) is not None:
+                kw_start = m.start("kw")
+                if not _has_valid_key_prefix(text, kw_start):
+                    pos = m.end("kw")
+                    continue
+                val_m = _KV_VALUE.match(text, m.end())
+                if val_m is None:
+                    pos = m.end()
+                    continue
+                pos = val_m.end()
+                group = val_m.lastgroup
+                start, end = val_m.span(group)
+                if cookie_ranges and any(a <= start < b for a, b, _ in cookie_ranges):
+                    continue
+                if query_secrets and any(a <= start < b for a, b, _ in query_secrets):
+                    continue
+                if (
+                    group == "bare"
+                    and text[end : end + 1] == "]"
+                    and BRACKET_PLACEHOLDER.fullmatch(text, start, end + 1)
+                ):
+                    continue
+                operator = text[m.end("kw") : start]
+                code_assignment = (
+                    operator[0].isspace()
+                    and operator[-1].isspace()
+                    and operator.strip() == "="
                 )
-    for m in (
-        KEY_VALUE.finditer(text) if any(k in lower for k in KEYWORD_LITERALS) else ()
-    ):
-        group = next(g for g in ("dq", "sq", "bq", "bare") if m.group(g) is not None)
-        start, end = m.span(group)
-        if any(a <= start < b for a, b, _ in cookie_ranges):
-            continue  # A cookie header contains attributes and preferences as well as credentials.
-        if any(a <= start < b for a, b, _ in query_secrets):
-            continue  # URL parameters end at &, even when a generic bare value would continue.
-        # A bare match may leave the closing bracket of a placeholder outside its span.
-        if (
-            group == "bare"
-            and text[end : end + 1] == "]"
-            and BRACKET_PLACEHOLDER.fullmatch(text, start, end + 1)
-        ):
-            continue
-        operator = text[m.end("key") : start]
-        # Conventional source assignments can contain calls and known runtime references.
-        code_assignment = (
-            operator[0].isspace() and operator[-1].isspace() and operator.strip() == "="
-        )
-        conf = value_confidence(
-            m.group(group), quoted=group != "bare", code_assignment=code_assignment
-        )
-        if conf:
-            yield start, end, "SECRET:generic", conf, "keyword"
-    if secret_key(key) and not (
-        cookie_ranges and key.lower().replace("_", "-") in {"cookie", "set-cookie"}
-    ):
+                conf = value_confidence(
+                    val_m.group(group),
+                    quoted=group != "bare",
+                    code_assignment=code_assignment,
+                )
+                if conf:
+                    out.append((start, end, "SECRET:generic", conf, "keyword"))
+
+    if key_info.is_secret and not (cookie_ranges and key_info.is_cookie):
         value = text.strip()
         conf = value_confidence(value, quoted=True)
         if conf:
             start = text.index(value)
-            yield start, start + len(value), "SECRET:generic", conf, "keyword"
+            out.append((start, start + len(value), "SECRET:generic", conf, "keyword"))
+
+    return url_pw_spans
+
+
+def find(text: str, key: str | None):
+    """Yield (start, end, type, confidence, detector) candidates."""
+    out: list[tuple] = []
+    _collect(text, text.lower(), key, classify_key(key), out)
+    yield from out
