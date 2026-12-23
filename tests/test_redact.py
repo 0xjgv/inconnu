@@ -276,7 +276,7 @@ def test_redact_json_gives_row_cells_their_column_names():
 
 
 def test_redact_json_treats_tuples_as_arrays():
-    # Database drivers return each row as a tuple.
+    # Database drivers return each row as a tuple. The third cell has no column name.
     data = {
         "columns": ("password", "email"),
         "rows": [("hunter", "jane.doe@example.org", "+1 415-555-2671")],

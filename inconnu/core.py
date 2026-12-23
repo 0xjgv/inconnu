@@ -93,7 +93,7 @@ def redact_json(data):
 
     A dict with "rows" (lists) and "cols" or "columns" (names or {"name": ...}) gives each row cell its column name.
     Two keys that redact to the same placeholder become "[EMAIL]" and "[EMAIL] (2)". Tuples come back as lists.
-    Types JSON lacks (dates, bytes, Decimal) come back unchanged and unredacted: convert them first.
+    Types JSON lacks (dates, bytes, Decimal, sets, sqlite3.Row) come back unchanged and unredacted: convert them first.
     """
     cells: list[str] = []
     keys: list[str | None] = []
