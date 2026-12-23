@@ -64,7 +64,7 @@ jobs:
       - name: Publish the trusted result
         env:
           GH_TOKEN: ${{ github.token }}
-          # GitHub recreates a PR's test merge commit under a new SHA that carries no status.
+          # Merging recreates a PR's test merge commit under a new SHA, so a status posted there never counts.
           # The head SHA is stable, and main's up-to-date rule keeps its result tied to the current base.
           SHA: ${{ needs.evaluate.outputs.head }}
           OUTCOME: ${{ needs.evaluate.result }}
