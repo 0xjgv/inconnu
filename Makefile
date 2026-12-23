@@ -2,7 +2,7 @@ BUMP ?= patch
 SCORE_PYTHON ?= uv run --group eval python
 export LABEL REASON
 
-.PHONY: score scoreboard scoreboard-holdout help install install-cli test lint format package release eval eval-baseline
+.PHONY: score scoreboard scoreboard-holdout help install install-cli test lint format package release eval eval-baseline eval-hard
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -51,3 +51,6 @@ scoreboard: ## Append a measured dev row (LABEL required, REASON for regressions
 
 scoreboard-holdout: ## Check the current detector on a fresh seed of the dev templates
 	$(SCORE_PYTHON) -m evals.scoreboard holdout
+
+eval-hard: ## Run the hard real-world stress eval suite
+	$(SCORE_PYTHON) -m evals.hard_cases
