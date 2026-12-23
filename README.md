@@ -98,7 +98,7 @@ table. Run it with `uv run python examples/redacting_middleware.py`.
 - If redaction fails, the caller gets an error and no data.
 - Column names go in with the rows, so each cell is judged by its column.
 - The caller learns how many cells were hidden in each column, and can aggregate or drop those columns.
-- The audit log holds those counts and the redacted SQL, not the rows.
+- The audit log holds those counts and the SQL with quoted text masked, not the rows.
 
 The middleware hides the types listed under [Placeholders](#placeholders). It does not look for dates of birth,
 street addresses or diagnoses, and it does not limit which rows a caller can query. Keep database permissions in place.

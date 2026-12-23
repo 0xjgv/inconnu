@@ -2,7 +2,7 @@ import json
 
 from examples import redacting_middleware as example
 
-RAW = ("Jane Doe", "John Smith", "example.org", "415-555")
+RAW = ("Jane", "Doe", "example.org", "415-555")
 
 
 def test_only_redacted_data_reaches_the_caller_and_the_audit_log():
@@ -11,13 +11,15 @@ def test_only_redacted_data_reaches_the_caller_and_the_audit_log():
 
     rows = query("SELECT * FROM patients WHERE email = 'jane.doe@example.org'")
     failed = query("SELECT * FROM 'jane.doe@example.org'")
+    query("SELECT name FROM patients WHERE name LIKE 'Jane%'")
 
     assert rows["rows"] == [
         [1, "[PERSON]", "[EMAIL]", "[PHONE]", "gold", "Prefers mornings"]
     ]
     assert rows["hidden"] == {"name": 1, "email": 1, "phone": 1}
     assert failed == {"error": "no such table: [EMAIL]", "hidden": {}}
-    assert [entry["status"] for entry in log] == ["ok", "error"]
+    assert [entry["status"] for entry in log] == ["ok", "error", "ok"]
+    assert log[2]["sql"] == "SELECT name FROM patients WHERE name LIKE ?"
     everything = json.dumps([rows, failed, log])
     assert not [value for value in RAW if value in everything]
 

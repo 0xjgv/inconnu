@@ -5,10 +5,13 @@ Run it with: uv run python examples/redacting_middleware.py
 """
 
 import json
+import re
 import sqlite3
 from collections import Counter
 
 from inconnu import redact, redact_json
+
+QUOTED = re.compile(r"""(['"]).*?\1""", re.DOTALL)
 
 
 def redacting(run_query, audit):
@@ -22,7 +25,9 @@ def redacting(run_query, audit):
         try:
             # Drivers return dates, bytes and decimals, which redact_json would leave alone.
             result = json.loads(json.dumps(result, default=str))
-            safe, safe_sql = redact_json(result), redact(sql)[0]
+            safe = redact_json(result)
+            # A quoted name such as 'Jane%' has no column to judge it by, so mask all quoted text.
+            safe_sql = redact(QUOTED.sub("?", sql))[0]
         except Exception:  # fail closed: no redaction, no result
             audit({"status": "withheld"})
             return {"error": "redaction failed, result withheld"}
