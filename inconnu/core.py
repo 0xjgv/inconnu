@@ -62,64 +62,60 @@ def _spans(text: str, key: str | None, key_info: KeyInfo | None = None) -> list[
     n = len(text)
     if n < MIN_LENGTH and not key:
         return []
-    if DETECTORS is _DEFAULT_DETECTORS:
-        if key_info is None:
-            key_info = NO_KEY if key is None else classify_key(key)
-        is_ascii = text.isascii()
-        # Fast exits for pure UUIDs and pure lowercase hex hashes (never hold PII/secrets unless secret-keyed).
-        if is_ascii and not key_info.is_secret and not key_info.is_name:
-            if (
-                n == 36
-                and text[8] == "-"
-                and text[13] == "-"
-                and text[18] == "-"
-                and text[23] == "-"
-                and _uuid_fullmatch(text) is not None
-            ):
-                return []
-            if (
-                n >= 20
-                and text.islower()
-                and not text.startswith("e3")
-                and _hex_fullmatch(text) is not None
-            ):
-                return []
-        out: list[tuple] = []
-        lower = text.lower()
-        has_upper = lower != text
-        url_pw = _cred_collect(text, lower, key, key_info, out)
-        # If credentials already matched the entire cell at >= 0.95 confidence (JWE, JWT, PEM, provider key),
-        # no other detector can produce a longer or higher-confidence span.
-        if len(out) == 1 and out[0][0] == 0 and out[0][1] == n and out[0][3] >= 0.95:
-            return out
-        cred_n = len(out)
-        is_alnum = text.isalnum()
-        _pii_collect(
-            text, lower, has_upper, key, key_info, out, url_pw, is_ascii, is_alnum
+    if DETECTORS is not _DEFAULT_DETECTORS:
+        detectors = (
+            (*DETECTORS, markdown.find)
+            if "|" in text and ("\n" in text or "\r" in text)
+            else DETECTORS
         )
-        if cred_n and len(out) > cred_n:
-            # Preserve _DEFAULT_DETECTORS tie-breaking order (pii before credentials).
-            out = out[cred_n:] + out[:cred_n]
-        covered = [(s, e, c) for s, e, _, c, _ in out if c >= 0.95] if out else None
+        return _merge([c for find in detectors for c in find(text, key) if c[3] >= LOW])
+
+    if key_info is None:
+        key_info = NO_KEY if key is None else classify_key(key)
+    is_ascii = text.isascii()
+    if is_ascii and not key_info.is_secret and not key_info.is_name:
         if (
-            key_info.is_name
-            or key_info.is_assignee_type
-            or (not is_alnum and (" " in text or _person_has_ws(text) is not None))
+            n == 36
+            and text[8] == "-"
+            and text[13] == "-"
+            and text[18] == "-"
+            and text[23] == "-"
+            and _uuid_fullmatch(text) is not None
         ):
-            _person_collect(text, lower, is_ascii, key, key_info, out)
-        _entropy_collect(
-            text, lower, is_ascii, has_upper, key, key_info, out, covered, is_alnum
-        )
-        if "|" in text and ("\n" in text or "\r" in text):
-            out.extend(markdown.find(text, key))
-        return _merge(out) if out else []
-    detectors = (
-        (*DETECTORS, markdown.find)
-        if "|" in text and ("\n" in text or "\r" in text)
-        else DETECTORS
+            return []
+        if (
+            n >= 20
+            and text.islower()
+            and not text.startswith("e3")
+            and _hex_fullmatch(text) is not None
+        ):
+            return []
+
+    out: list[tuple] = []
+    lower = text.lower()
+    has_upper = lower != text
+    url_pw = _cred_collect(text, lower, key, key_info, out)
+    if len(out) == 1 and out[0][0] == 0 and out[0][1] == n and out[0][3] >= 0.95:
+        return out
+    cred_n = len(out)
+    is_alnum = text.isalnum()
+    _pii_collect(text, lower, has_upper, key, key_info, out, url_pw, is_ascii, is_alnum)
+    if cred_n and len(out) > cred_n:
+        # Match _DEFAULT_DETECTORS tie-breaking order (pii before credentials).
+        out = out[cred_n:] + out[:cred_n]
+    covered = [(s, e, c) for s, e, _, c, _ in out if c >= 0.95] if out else None
+    if (
+        key_info.is_name
+        or key_info.is_assignee_type
+        or (not is_alnum and (" " in text or _person_has_ws(text) is not None))
+    ):
+        _person_collect(text, lower, is_ascii, key, key_info, out)
+    _entropy_collect(
+        text, lower, is_ascii, has_upper, key, key_info, out, covered, is_alnum
     )
-    candidates = [c for find in detectors for c in find(text, key) if c[3] >= LOW]
-    return _merge(candidates)
+    if "|" in text and ("\n" in text or "\r" in text):
+        out.extend(markdown.find(text, key))
+    return _merge(out) if out else []
 
 
 def _apply(text: str, spans: list[tuple]) -> str:
@@ -171,8 +167,7 @@ def redact_batch(
     """
     if keys is not None and len(cells) != len(keys):
         raise ValueError("cells and keys must have the same length")
-    # Per-call local deduplication keyed by column -> text so CPython reuses cached str hashes
-    # with zero tuple allocations; the cache is discarded as soon as redact_batch returns.
+    # Per-call dedup keyed by column -> text; discarded on return.
     results: list[tuple[str, list[dict]]] = []
     append = results.append
     miss = _MISS

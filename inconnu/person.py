@@ -254,18 +254,16 @@ def _person_subject(subject: str, title: str | None) -> bool:
     if _common(first):
         if _in_set(last, _SURNAMES) and not _common(last):
             return True
-        # Known first name colliding with a code word (Max, Mark, Dev) followed by an uncommon TitleCase surname.
-        if (
+        # Known first name colliding with a code word (Max, Mark) followed by an uncommon surname.
+        return (
             len(words) >= 2
             and first[0].isupper()
             and last[0].isupper()
             and _in_set(first, _FIRST_NAMES)
             and not _common(last)
-            and last not in NOT_SURNAME
+            and last.casefold() not in _NOT_SURNAME_FOLD
             and last.casefold() not in TEAM_NOUNS
-        ):
-            return True
-        return False
+        )
     # ASCII needs a cased multi-word name or a known first name.
     return (first[0].isupper() and len(words) > 1) or _in_set(first, _FIRST_NAMES)
 
@@ -475,41 +473,34 @@ def _collect(
             return
 
     word_pattern = ASCII_WORD if is_ascii else WORD
+
+    def _scan_words(start: int, stop: int | None = None) -> list[re.Match[str]]:
+        matches = (
+            word_pattern.finditer(text, start)
+            if stop is None
+            else word_pattern.finditer(text, start, stop)
+        )
+        if not is_ascii:
+            return list(matches)
+        return [
+            m
+            for m in matches
+            if (st := m.start()) == 0
+            or not (text[st - 1].isalnum() or text[st - 1] == "_")
+        ]
+
     if teams:
         words_m: list[re.Match[str]] = []
         pos = 0
         for s, e in teams:
-            for m in word_pattern.finditer(text, pos, s):
-                st = m.start()
-                if (
-                    not is_ascii
-                    or st == 0
-                    or not (text[st - 1].isalnum() or text[st - 1] == "_")
-                ):
-                    words_m.append(m)
+            words_m.extend(_scan_words(pos, s))
             pos = e
-        for m in word_pattern.finditer(text, pos):
-            st = m.start()
-            if (
-                not is_ascii
-                or st == 0
-                or not (text[st - 1].isalnum() or text[st - 1] == "_")
-            ):
-                words_m.append(m)
+        words_m.extend(_scan_words(pos))
     else:
-        if is_ascii:
-            words_m = [
-                m
-                for m in word_pattern.finditer(text)
-                if (st := m.start()) == 0
-                or not (text[st - 1].isalnum() or text[st - 1] == "_")
-            ]
-        else:
-            words_m = list(word_pattern.finditer(text))
+        words_m = _scan_words(0)
         if not words_m:
             return
         if len(words_m) == 1:
-            # A single capitalized word can only match if preceded by a title (e.g. "Dr Li").
             first_w = words_m[0]
             start = first_w.start()
             if start and text[start - 1].isspace():

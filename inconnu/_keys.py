@@ -97,34 +97,29 @@ NO_KEY = KeyInfo(
 
 
 def _classify_key_compute(key: str) -> KeyInfo:
-    # Secret / cookie / object / ID classification
     is_lower = key.islower()
     lower_key = key if is_lower else key.lower()
+    snake_full = key if is_lower else CAMEL.sub("_", key)
     if "." in key:
         component = key.rsplit(".", 1)[-1]
-        snake_full = key if is_lower else CAMEL.sub("_", key)
         snake_comp = component if is_lower else CAMEL.sub("_", component).lower()
     else:
         component = key
-        snake_full = key if is_lower else CAMEL.sub("_", key)
         snake_comp = snake_full if is_lower else snake_full.lower()
 
     is_secret = 0 < len(component) <= 64 and bool(
         SECRET_KEY.search(snake_comp) or SESSION_KEY.search(key)
     )
-    cookie_norm = lower_key.replace("_", "-")
-    is_cookie = cookie_norm in {"cookie", "set-cookie"}
-    is_set_cookie = lower_key != "cookie" and is_cookie
+    is_cookie = lower_key.replace("_", "-") in {"cookie", "set-cookie"}
+    is_set_cookie = is_cookie and lower_key != "cookie"
 
     is_id = bool(ID_KEY.search(snake_full))
     object_prefix = OBJECT_PREFIXES.get(snake_comp)
 
-    # Person key classification
     person_lower = lower_key if is_lower else snake_full.lower()
     if "." in person_lower:
         parts = person_lower.split(".")
-        leaf = parts[-1]
-        parent = parts[-2]
+        leaf, parent = parts[-1], parts[-2]
         person_skip = bool(
             TEAM_COLUMN.fullmatch(leaf)
             or (
@@ -151,7 +146,6 @@ def _classify_key_compute(key: str) -> KeyInfo:
         is_name and leaf.removesuffix("name").rstrip("_") in SINGLE_NAME_PREFIXES
     )
 
-    # PII key classification
     is_phone = bool(PHONE_KEY.search(key))
     is_ssn = bool(SSN_KEY.search(key))
     is_card = bool(CARD_KEY.search(key))
@@ -175,8 +169,7 @@ def _classify_key_compute(key: str) -> KeyInfo:
     )
 
 
-# Read-only lookup table of common schema column names built once at import time;
-# never mutated at runtime, so user-supplied keys are never retained in global memory.
+# Precomputed read-only map of common column names (never mutated at runtime).
 _STATIC_KEYS: dict[str, KeyInfo] = {
     k: _classify_key_compute(k)
     for k in (
@@ -263,7 +256,4 @@ _STATIC_KEYS: dict[str, KeyInfo] = {
 def classify_key(key: str | None) -> KeyInfo:
     if not key:
         return NO_KEY
-    cached = _STATIC_KEYS.get(key)
-    if cached is not None:
-        return cached
-    return _classify_key_compute(key)
+    return _STATIC_KEYS.get(key) or _classify_key_compute(key)

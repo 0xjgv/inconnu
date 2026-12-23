@@ -168,18 +168,16 @@ _BIGRAMS = _build_bigram_scores()
 
 
 def _key_before(text: str, start: int) -> str | None:
-    """Extract the key name immediately preceding text[start] in O(key_len), avoiding regex backtracking."""
+    """Extract the key name immediately preceding text[start] in O(key_len)."""
     i = start - 1
     if i < 0:
         return None
-    # Optional opening quote right before the token
     if text[i] in "\"'`":
         i -= 1
     while i >= 0 and text[i].isspace():
         i -= 1
     if i < 0:
         return None
-    # Must see ':', '=', or '=>' (or ':=')
     ch = text[i]
     if ch == ">":
         if i == 0 or text[i - 1] != "=":
@@ -222,11 +220,7 @@ def _wordiness(token: str, limit: float = 1.0) -> float:
     if not runs:
         return 0.0
     n = len(token)
-    max_words = 0
-    for run in runs:
-        if len(run) >= 3:
-            max_words += len(run)
-    # Upper-bound short circuit: if even all 3+ letter runs fall under limit, skip bigram scoring.
+    max_words = sum(len(run) for run in runs if len(run) >= 3)
     if max_words / n <= limit:
         return max_words / n
     bigrams = _BIGRAMS
@@ -357,7 +351,6 @@ def confidence(
 ) -> float:
     ki = classify_key(key) if key_info is None else key_info
     same_len = lower is not None and len(lower) == len(text)
-    # Fast exits before char-class translation for obvious non-secrets.
     if start == 0 and not ki.is_secret:
         if ki.is_id:
             return 0.0
@@ -400,9 +393,9 @@ def confidence(
         and core[13] == "-"
         and core[18] == "-"
         and core[23] == "-"
+        and UUID.fullmatch(core) is not None
     ):
-        if UUID.fullmatch(core) is not None:
-            return 0.0
+        return 0.0
 
     core_monocase = core.islower() or core.isupper()
     if core_monocase:
@@ -411,8 +404,7 @@ def confidence(
         if HEX.fullmatch(core) is not None:
             if not _is_near():
                 return 0.0
-            h = shannon(core)
-            return 0.85 if h / _LOG2[n if n < 16 else 16] >= 0.8 else 0.0
+            return 0.85 if shannon(core) / _LOG2[n if n < 16 else 16] >= 0.8 else 0.0
 
     k = core.translate(_CLASS_TABLE)
     has_u = "u" in k
@@ -420,9 +412,11 @@ def confidence(
     if not (has_u or has_l):
         return 0.0
     has_s = "s" in k
-    is_hex = not has_s and not core_monocase and HEX.fullmatch(core) is not None
-    if is_hex and not _is_near():
-        return 0.0
+    if not has_s and not core_monocase and HEX.fullmatch(core) is not None:
+        if not _is_near():
+            return 0.0
+        return 0.85 if shannon(core) / _LOG2[n if n < 16 else 16] >= 0.8 else 0.0
+
     sw = (
         k.count("ul")
         + k.count("lu")
@@ -433,16 +427,10 @@ def confidence(
     )
     mixing = sw / (n - 1)
     padded_b64 = len(token) != n and len(token) % 4 == 0 and n >= 20
-    if not is_hex and mixing < (0.25 if padded_b64 else 0.30):
+    if mixing < (0.25 if padded_b64 else 0.30):
         return 0.0
     has_uu = "uu" in k
-    if (
-        not is_hex
-        and not padded_b64
-        and mixing < MIN_MIXING
-        and not has_uu
-        and not (22 <= n <= 54)
-    ):
+    if not padded_b64 and mixing < MIN_MIXING and not has_uu and not (22 <= n <= 54):
         return 0.0
     if ("-" in core and UUID.search(core) is not None) or (
         ("-" in token or ":" in token or "=" in token)
@@ -482,9 +470,6 @@ def confidence(
         return 0.0
 
     h = shannon(core)
-    if is_hex:  # hex is never an identifier; next to a secret-like key it is the secret
-        return 0.85 if h / _LOG2[n if n < 16 else 16] >= 0.8 else 0.0
-
     is_b64 = has_s and _HAS_SYM.search(core) is not None
     denom = (
         (_EH64[n] if n <= MAX_LEN else 6.0)
@@ -496,8 +481,6 @@ def confidence(
         return 0.0
 
     has_d = "d" in k
-
-    # Pass exact threshold so _wordiness skips bigram scoring when the raw upper bound already passes.
     if not has_d:
         w_limit = 0.25 if (mixing >= 0.45 or (mixing >= 0.30 and has_uu)) else 0.0
     elif mixing >= MIN_MIXING:
@@ -510,12 +493,7 @@ def confidence(
         w_limit = 0.0
 
     wordiness = _wordiness(core, limit=w_limit)
-
-    passed = False
-    if w_limit > 0.0 and wordiness <= w_limit:
-        passed = True
-
-    if not passed:
+    if not (w_limit > 0.0 and wordiness <= w_limit):
         if (
             not (named_key is not None or object_key or _is_near())
             and _random_segment(core, text, randomness, wordiness, mixing)
@@ -628,37 +606,40 @@ def _collect(
             if conf:
                 out.append((start, end, "SECRET:entropy", conf, "entropy"))
 
-    if not full_token_span and n_text >= 3:
-        if (
+    if (
+        not full_token_span
+        and n_text >= 3
+        and (
             "ey" in text
             or "ew" in text
             or "e3" in text
             or (
                 has_upper and ("W" in text or "I" in text or "C" in text or "D" in text)
             )
-        ):
-            if is_alnum:
-                if text[:2] in _JSON_PREFIX2 and not (
-                    cov_n and merged_cov[0][0] == 0 and merged_cov[0][1] == n_text
-                ):
-                    if _json_envelope(text):
-                        out.append((0, n_text, "SECRET:entropy", 0.95, "entropy"))
-            elif _SHORT_B64_HINT.search(text) is not None:
-                cov_i = 0
-                for m in _SHORT_B64_JSON.finditer(text):
-                    start, end = m.span()
-                    if cov_n:
-                        while cov_i < cov_n and merged_cov[cov_i][1] <= start:
-                            cov_i += 1
-                        if (
-                            cov_i < cov_n
-                            and merged_cov[cov_i][0] <= start
-                            and end <= merged_cov[cov_i][1]
-                        ):
-                            continue
-                    token = m.group()
-                    if _json_envelope(token):
-                        out.append((start, end, "SECRET:entropy", 0.95, "entropy"))
+        )
+    ):
+        if is_alnum:
+            if (
+                text[:2] in _JSON_PREFIX2
+                and not (cov_n and merged_cov[0][0] == 0 and merged_cov[0][1] == n_text)
+                and _json_envelope(text)
+            ):
+                out.append((0, n_text, "SECRET:entropy", 0.95, "entropy"))
+        elif _SHORT_B64_HINT.search(text) is not None:
+            cov_i = 0
+            for m in _SHORT_B64_JSON.finditer(text):
+                start, end = m.span()
+                if cov_n:
+                    while cov_i < cov_n and merged_cov[cov_i][1] <= start:
+                        cov_i += 1
+                    if (
+                        cov_i < cov_n
+                        and merged_cov[cov_i][0] <= start
+                        and end <= merged_cov[cov_i][1]
+                    ):
+                        continue
+                if _json_envelope(m.group()):
+                    out.append((start, end, "SECRET:entropy", 0.95, "entropy"))
 
 
 def find(text: str, key: str | None):

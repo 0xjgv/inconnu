@@ -419,10 +419,7 @@ def find(text: str, key: str | None):
 def _ipv4(value: str) -> float:
     if not value.isascii():
         return 0.0
-    parts = value.split(".")
-    if len(parts) != 4:
-        return 0.0
-    p0, p1, p2, p3 = parts
+    p0, p1, p2, p3 = value.split(".")
     if (
         (len(p0) > 1 and p0[0] == "0")
         or (len(p1) > 1 and p1[0] == "0")
@@ -481,35 +478,30 @@ def luhn(digits: str) -> bool:
 def _valid_issuer_length(digits: str, allow_extended: bool) -> bool:
     """Validate ISO/IEC 7812 issuer prefix and exact PAN length."""
     n = len(digits)
-    c0 = digits[0]
-    if c0 == "4":  # Visa: 13, 16, 19
+    if digits[0] == "4":  # Visa: 13, 16, 19
         return n in (13, 16, 19)
     p2 = int(digits[:2])
-    if 51 <= p2 <= 55:  # Mastercard: 16
+    if 51 <= p2 <= 55:  # Mastercard
         return n == 16
-    if p2 in (34, 37):  # Amex: 15
+    if p2 in (34, 37):  # Amex
         return n == 15
-    if p2 == 35:  # JCB: 16-19
+    if p2 in (35, 62, 65):  # JCB, UnionPay, Discover
         return 16 <= n <= 19
-    if p2 == 62:  # UnionPay: 16-19
-        return 16 <= n <= 19
-    if p2 == 65:  # Discover: 16-19
-        return 16 <= n <= 19
-    if p2 in (50, 56, 57, 58, 67):  # Maestro: 12-19
+    if p2 in (50, 56, 57, 58, 67):  # Maestro
         return 12 <= n <= 19
-    if p2 in (36, 38, 39):  # Diners Club: 14-16 bare, 14-19 grouped/context
+    if p2 in (36, 38, 39):  # Diners Club
         return (14 <= n <= 19) if allow_extended else (14 <= n <= 16)
     p3 = int(digits[:3])
-    if 300 <= p3 <= 305:  # Diners Club Carte Blanche: 14-16 bare, 14-19 grouped/context
+    if 300 <= p3 <= 305:  # Diners Club Carte Blanche
         return (14 <= n <= 19) if allow_extended else (14 <= n <= 16)
-    if 644 <= p3 <= 649:  # Discover: 16-19
+    if 644 <= p3 <= 649:  # Discover
         return 16 <= n <= 19
     p4 = int(digits[:4])
-    if 2221 <= p4 <= 2720:  # Mastercard 2-series: 16
+    if 2221 <= p4 <= 2720:  # Mastercard 2-series
         return n == 16
-    if p4 == 6011:  # Discover: 16-19
+    if p4 == 6011:  # Discover
         return 16 <= n <= 19
-    if p4 in (2131, 1800):  # JCB legacy: 15
+    if p4 in (2131, 1800):  # JCB legacy
         return n == 15
     if p4 in (6304, 6390, 604) and digits.startswith(("6304", "6390", "0604")):
         return 12 <= n <= 19
@@ -574,8 +566,7 @@ def _phone(value: str, phone_key: bool) -> float:
             return 0.6
         return 0.9 if phone_key else 0.0
     if phone_key:
-        # An explicit phone/mobile/tel column with 7-15 non-date digits is a subscriber number
-        # (including national formats such as 9-digit PL/ES or 11-digit IT without a trunk 0).
+        # Explicit phone columns accept 7-15 non-date digits, including trunkless national formats.
         return 0.9
     if is_digits and value[0] != "0":
         return 0.0  # bare digit runs are IDs, counts and timestamps; a trunk 0 marks a national number

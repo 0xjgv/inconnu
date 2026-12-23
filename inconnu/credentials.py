@@ -139,24 +139,16 @@ RULES = [
     (kind, re.compile(pattern), conf, tuple(lit.lower() for lit in literals))
     for kind, pattern, conf, literals in RULES
 ]
-# Split fast-dispatched rules (excluding jwt and url-password handled directly).
 _JWT_RULE = next(pattern for kind, pattern, *_ in RULES if kind == "jwt")
 _URL_PW_RULE = next(pattern for kind, pattern, *_ in RULES if kind == "url-password")
 URL_PASSWORD = _URL_PW_RULE
 _OTHER_RULES = tuple(
-    (
-        kind,
-        pattern,
-        conf,
-        "s" if "s" in pattern.groupindex else 0,
-        literals,
-    )
+    (kind, pattern, conf, "s" if "s" in pattern.groupindex else 0, literals)
     for kind, pattern, conf, literals in RULES
     if kind not in ("jwt", "url-password")
 )
 
 # Compact JWE: protected header, encrypted key (empty for direct encryption), IV, ciphertext, tag.
-# A JSON object header must start with '{' or JSON whitespace in base64url.
 _JWE_HEADER_START = r"(?:e[wy3]|I[ACFH]|C[QSVXgiln]|D[QSVX])"
 _JWT_EW_RULE = re.compile(
     r"(?<![\w-])e[wy][A-Za-z0-9_-]+\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*(?![\w-])"
@@ -190,14 +182,11 @@ COOKIE_ATTRIBUTES = frozenset(
 URL_PORT = re.compile(r"\d+[/#?]")
 _NON_WS = re.compile(r"\S+")
 
-# Split fast C-level prefilters:
-# 1. Case-sensitive provider token prefixes (hits <1% of clean cells; excludes URLs and keywords).
 _PROV_CS = re.compile(
     r"\$(?:2|argon2)|_(?:live_|test_)|A(?:3T|BIA|CCA|Iza|KIA|SIA)|bcrypt_"
     r"|g(?:h[oprus]_|ithub_pat_|l(?:cbt-|dt-|p(?:at-|tt-)|rt-))"
     r"|npm_|p(?:bkdf2_|ypi-)|s(?:crypt\$|k-)|SG\.|whsec_|xox"
 )
-# 2. Keyword/auth literals checked only when '=' or ':' is present.
 _KW_PREFILTER = re.compile(
     r"c(?:ookie|redential)|key|p(?:ass|wd)|s(?:e(?:cret|ssion)|ignature)|token"
 )
@@ -213,15 +202,14 @@ _TOKEN_RULES = tuple(
     if item[0] not in ("slack-webhook", "discord-webhook", "bearer", "basic-auth")
 )
 
-# Fast keyword-first anchor on lowercased text (used when len(lower) == len(text)),
-# plus a case-insensitive fallback on text for length-expanding Unicode codepoints such as 'İ'.
-_KW_ASSIGN_PAT = (
-    rf"(?P<kw>{KEYWORD})(?![A-Za-z0-9_-])[\"']?\s*(?::=|=>|=|:(?=[\s\"'\x60]))"
-)
+# Keyword-first anchor on lowercased text; CI fallback handles length-expanding Unicode such as 'İ'.
 _KW_ASSIGN = re.compile(
     rf"(?P<kw>{KEYWORD})(?![a-z0-9_-])[\"']?\s*(?::=|=>|=|:(?=[\s\"'\x60]))"
 )
-_KW_ASSIGN_CI = re.compile(_KW_ASSIGN_PAT, re.IGNORECASE)
+_KW_ASSIGN_CI = re.compile(
+    rf"(?P<kw>{KEYWORD})(?![A-Za-z0-9_-])[\"']?\s*(?::=|=>|=|:(?=[\s\"'\x60]))",
+    re.IGNORECASE,
+)
 _KV_PREFIX = re.compile(
     r"(?:^|(?<![A-Za-z0-9]))(?:[\w.-]{0,48}?(?:[_.-]|(?<=[a-z0-9])))?$"
 )
@@ -391,16 +379,23 @@ def _has_valid_key_prefix(text: str, kw_start: int) -> bool:
         return True
     prev = text[kw_start - 1]
     if not prev.isalnum():
-        if prev in "_.-":
-            # Ensure the preceding key segment isn't longer than 48 chars before a non-alnum boundary.
-            scan_start = max(0, kw_start - 49)
-            return _KV_PREFIX.search(text, scan_start, kw_start) is not None
-        return True
-    # Preceded by alphanumeric: valid only at a camelCase boundary (lower/digit -> Upper) within 48 chars.
+        if prev not in "_.-":
+            return True
+        return _KV_PREFIX.search(text, max(0, kw_start - 49), kw_start) is not None
     if text[kw_start].isupper() and (prev.islower() or prev.isdigit()):
-        scan_start = max(0, kw_start - 49)
-        return _KV_PREFIX.search(text, scan_start, kw_start) is not None
+        return _KV_PREFIX.search(text, max(0, kw_start - 49), kw_start) is not None
     return False
+
+
+def _collect_rules(rules: tuple, text: str, lower: str, out: list[tuple]) -> None:
+    for kind, pattern, conf, group, literals in rules:
+        for lit in literals:
+            if lit in lower:
+                for m in pattern.finditer(text):
+                    s, e = m.span(group)
+                    if s < e:
+                        out.append((s, e, f"SECRET:{kind}", conf, "rule"))
+                break
 
 
 def _collect(
@@ -422,44 +417,28 @@ def _collect(
         or "xox" in text
     ) and _PROV_CS.search(text) is not None
 
-    if has_dot and len(text) >= 15:
-        dot_count = text.count(".")
-        if dot_count >= 2:
-            has_ewy = "ey" in text or "ew" in text
-            has_ws_hdr = (
-                "I" in text or "C" in text or "D" in text or "e3" in text
-            ) and _JSON_OBJ_B64_DOT.search(text) is not None
-            if has_ewy or has_ws_hdr:
-                if dot_count >= 4:
-                    for start, end in _jwe_spans(text):
-                        out.append((start, end, "SECRET:jwe", 0.95, "rule"))
-                jwt_pat = _JWT_RULE if has_ws_hdr else _JWT_EW_RULE
-                for m in jwt_pat.finditer(text):
-                    if _jwt(m.group()):
-                        out.append((m.start(), m.end(), "SECRET:jwt", 0.95, "rule"))
+    if has_dot and len(text) >= 15 and (dot_count := text.count(".")) >= 2:
+        has_ewy = "ey" in text or "ew" in text
+        has_ws_hdr = (
+            "I" in text or "C" in text or "D" in text or "e3" in text
+        ) and _JSON_OBJ_B64_DOT.search(text) is not None
+        if has_ewy or has_ws_hdr:
+            if dot_count >= 4:
+                for start, end in _jwe_spans(text):
+                    out.append((start, end, "SECRET:jwe", 0.95, "rule"))
+            jwt_pat = _JWT_RULE if has_ws_hdr else _JWT_EW_RULE
+            for m in jwt_pat.finditer(text):
+                if _jwt(m.group()):
+                    out.append((m.start(), m.end(), "SECRET:jwt", 0.95, "rule"))
 
     if has_prov:
-        for kind, pattern, conf, group, literals in _TOKEN_RULES:
-            for lit in literals:
-                if lit in lower:
-                    for m in pattern.finditer(text):
-                        s, e = m.span(group)
-                        if s < e:
-                            out.append((s, e, f"SECRET:{kind}", conf, "rule"))
-                    break
+        _collect_rules(_TOKEN_RULES, text, lower, out)
 
     if "-----" in text and "private key" in lower:
         for start, end in _private_keys(text):
             out.append((start, end, "SECRET:private-key", 0.99, "rule"))
     if "earer" in lower or "basic" in lower:
-        for kind, pattern, conf, group, literals in _AUTH_HEADER_RULES:
-            for lit in literals:
-                if lit in lower:
-                    for m in pattern.finditer(text):
-                        s, e = m.span(group)
-                        if s < e:
-                            out.append((s, e, f"SECRET:{kind}", conf, "rule"))
-                    break
+        _collect_rules(_AUTH_HEADER_RULES, text, lower, out)
 
     cookie_ranges = (
         _cookie_ranges(text, lower, key_info)
@@ -484,14 +463,7 @@ def _collect(
         query_secrets: list[tuple[int, int, float]] = []
         if "://" in text:
             if "hooks.slack.com" in lower or "discord" in lower:
-                for kind, pattern, conf, group, literals in _URL_WEBHOOK_RULES:
-                    for lit in literals:
-                        if lit in lower:
-                            for m in pattern.finditer(text):
-                                s, e = m.span(group)
-                                if s < e:
-                                    out.append((s, e, f"SECRET:{kind}", conf, "rule"))
-                            break
+                _collect_rules(_URL_WEBHOOK_RULES, text, lower, out)
             if "?" in text:
                 query_secrets = list(_query_secrets(text))
                 for start, end, conf in query_secrets:
