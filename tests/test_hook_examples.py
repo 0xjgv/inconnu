@@ -1,5 +1,3 @@
-"""Run the hook examples as the agents do: the documented layout and the shipped config's command."""
-
 import json
 import os
 import shutil
@@ -16,7 +14,6 @@ CSV = "name,email,phone\nJane Doe,jane.doe@example.org,+1 415-555-2671"
 SAFE_CSV = "name,email,phone\n[PERSON],[EMAIL],[PHONE]"
 RAW = ("Jane", "Doe", "example.org", "415-555", "hunter")
 
-# "hunter" is a secret only because its column is named password.
 QUERY = {"columns": ["name", "password"], "rows": [["Jane Doe", "hunter"]]}
 SAFE_QUERY = {
     "columns": ["name", "password"],

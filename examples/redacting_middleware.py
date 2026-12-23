@@ -23,7 +23,7 @@ def redacting(run_query, audit):
             # Drivers return dates, bytes and decimals, which redact_json would leave alone.
             result = json.loads(json.dumps(result, default=str, allow_nan=False))
             safe = redact_json(result)
-        except Exception:  # fail closed: no redaction, no result
+        except Exception:
             audit({"status": "withheld"})
             return {"error": "redaction failed, result withheld"}
         hidden = Counter(

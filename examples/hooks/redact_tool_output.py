@@ -11,60 +11,59 @@ import sys
 WITHHELD = "The tool ran, but inconnu could not redact its output, so it is withheld."
 
 
-def unique_keys(pairs):
+def reject_repeated_keys(pairs):
     parsed = dict(pairs)
-    if len(parsed) < len(pairs):  # inconnu would check only the last value of the key
+    if len(parsed) < len(pairs):
+        # inconnu would check only the last value. Not a ValueError, which means "not JSON" below.
         raise KeyError("repeated key")
     return parsed
 
 
-def decode(node):
-    """Parse text that holds JSON, so inconnu can judge each cell by its column name."""
+def parse_embedded_json(node):
     if isinstance(node, dict):
-        return {key: decode(value) for key, value in node.items()}
+        return {key: parse_embedded_json(value) for key, value in node.items()}
     if isinstance(node, list):
-        return [decode(value) for value in node]
+        return [parse_embedded_json(value) for value in node]
     if isinstance(node, str):
         try:
-            parsed = json.loads(node, object_pairs_hook=unique_keys)
+            parsed = json.loads(node, object_pairs_hook=reject_repeated_keys)
         except ValueError:
             return node
         return parsed if isinstance(parsed, (dict, list)) else node
     return node
 
 
-def encode(original, redacted):
-    """Undo decode. inconnu can rename a key but keeps the order, so pair values by position."""
+def restore_embedded_json(original, redacted):
+    # inconnu can rename a key but keeps the order, so pair values by position.
     if isinstance(original, dict):
-        values = map(encode, original.values(), redacted.values())
+        values = map(restore_embedded_json, original.values(), redacted.values())
         return dict(zip(redacted, values))
     if isinstance(original, list):
-        return list(map(encode, original, redacted))
+        return list(map(restore_embedded_json, original, redacted))
     if isinstance(original, str) and not isinstance(redacted, str):
         return json.dumps(redacted, ensure_ascii=False)
     return redacted
 
 
 def redact(output):
-    decoded = decode(output)
-    done = subprocess.run(  # noqa: S603
+    decoded = parse_embedded_json(output)
+    done = subprocess.run(
         ["inconnu", "--json"],  # noqa: S607
         input=json.dumps(decoded),
         capture_output=True,
         text=True,
         check=True,
-        timeout=50,  # below the hook's 60: an agent shows the original when its hook times out
+        timeout=50,  # below the hook's 60: Claude Code shows the original when a hook times out
     )
     redacted = json.loads(done.stdout)
-    return output if redacted == decoded else encode(output, redacted)
+    return output if redacted == decoded else restore_embedded_json(output, redacted)
 
 
-def blank(node, key=None):
-    """Withhold every value but keep the structure."""
+def withhold_values(node, key=None):
     if isinstance(node, dict):
-        return {name: blank(value, name) for name, value in node.items()}
+        return {name: withhold_values(value, name) for name, value in node.items()}
     if isinstance(node, list):
-        return [blank(value) for value in node]
+        return [withhold_values(value) for value in node]
     if isinstance(node, str):
         return node if key in ("type", "mode") else WITHHELD
     return node if node is None or isinstance(node, bool) else 0
@@ -75,7 +74,7 @@ def claude_reply(event, redacted):
         # Claude Code shows the original when a built-in tool's output changes structure.
         # An MCP server picks its own keys, and a key can hold data, so keep nothing.
         mcp = event.get("tool_name", "mcp__").startswith("mcp__")
-        redacted = WITHHELD if mcp else blank(event.get("tool_response"))
+        redacted = WITHHELD if mcp else withhold_values(event.get("tool_response"))
     return {
         "hookSpecificOutput": {
             "hookEventName": "PostToolUse",
@@ -101,7 +100,7 @@ def main(agent):
         redacted = redact(event["tool_response"])
         if redacted == event["tool_response"]:
             return
-    except Exception:  # fail closed: after a crash the agent shows the original
+    except Exception:  # fail closed: after a crash Claude Code shows the original
         redacted = None
     reply = (
         claude_reply(event, redacted) if agent == "claude" else codex_reply(redacted)
