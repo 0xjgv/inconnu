@@ -5,6 +5,7 @@ set -euo pipefail
 if [ "$GITHUB_EVENT_NAME" = push ]; then
   base=$(jq -er '.before' "$GITHUB_EVENT_PATH")
   candidate=$GITHUB_SHA
+  head=$candidate
   git merge-base --is-ancestor "$base" "$candidate"
   test "$(git rev-parse HEAD)" = "$candidate"
   test "$base" != "$candidate"
@@ -30,7 +31,7 @@ else
   done
 fi
 
-printf 'base=%s\nsha=%s\n' "$base" "$candidate" >> "$GITHUB_OUTPUT"
+printf 'base=%s\nsha=%s\nhead=%s\n' "$base" "$candidate" "$head" >> "$GITHUB_OUTPUT"
 
 if [ "$GITHUB_EVENT_NAME" != push ] &&
    ! git diff --quiet "$base" "$candidate" -- evals/frozen evals/frozen_eval.py evals/frozen_predict.py evals/frozen_ci.sh evals/scoreboard.py '.github/workflows/frozen-eval*.yml' &&

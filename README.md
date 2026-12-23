@@ -161,7 +161,8 @@ Run `make score` to measure the working detector on dev. Minimize weighted leak 
 
 ### Frozen regression check
 
-The required `frozen-eval` check compares the proposed merge commit with its exact `main` base.
+The required `frozen-eval` check compares the proposed merge commit with its exact `main` base
+and posts its result on the PR's head commit.
 It fails when fully or partially exposed spans increase in any secret or PII category, false redactions increase in
 either negative bucket, or a named case produces the wrong output. Reports list newly failing
 and recovered case IDs, even when counts stay equal. Pushes to `main` also record a report for each
