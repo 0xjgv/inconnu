@@ -43,7 +43,10 @@ The hook also withholds JSON that repeats a key in one object, because `inconnu`
 
 - **Failed calls in Claude Code.** Claude Code runs `PostToolUseFailure` for them, and that event cannot replace
   output. A command that prints rows and then exits non-zero reaches Claude unredacted. Codex redacts that case.
-- **A hook that cannot start.** If `python3` or the script is missing, the agent reads the original output.
+- **A hook that cannot start in Claude Code.** If `python3` or the script is missing, Claude reads the original output.
+  Codex withholds it, because `codex-hooks.json` sets `"onFailure": "block"`.
+- **Files you mention in Claude Code.** `@contacts.csv` in a prompt attaches the file without a tool call, so the hook
+  does not run.
 - **Other tools.** A tool that the matcher does not name is not redacted. Codex hosted tools, such as WebSearch, do not
   run the hook.
 - **Column names in plain text.** In JSON, a cell is judged by its column. In CSV or `psql` tables only the value
@@ -55,3 +58,5 @@ The hook hides the types listed under [Placeholders](../../README.md#placeholder
 
 For a database, put the middleware in front of the data, as [redacting_middleware.py](../redacting_middleware.py) does.
 The hook is a second layer, not the boundary.
+
+Tested with Claude Code 2.1.357 and Codex 0.179.0.
