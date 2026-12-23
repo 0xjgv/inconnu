@@ -1,16 +1,10 @@
 """Hard real-world stress eval suite for inconnu.
 
-Generates deterministic synthetic cases covering production failure modes absent from
-evals/generate.py: modern cloud/SaaS tokens, tricky DSNs/HTTP/CLI dumps, JSON-escaped
-PEMs, signed URLs, multiline mixed PII, non-Latin names, Kubernetes/Terraform/CI YAML,
-public certificates, observability traces, numeric lookalikes (ISBN/Snowflake/epoch/ARN),
-product names, corporate suffixes, code expressions, and lockfile hashes (go.sum, npm).
+Synthesizes deterministic cases from a fixed seed covering production secrets, PII,
+and adversarial negatives absent from evals/generate.py. No real credentials or
+customer data are stored or generated.
 
-No real credentials or customer data are stored or generated; every value is synthesized
-at runtime from a fixed seed.
-
-Usage:
-    uv run --group eval python -m evals.hard_cases [--seed 1] [--json OUT]
+Usage: uv run --group eval python -m evals.hard_cases [--seed 1] [--json OUT]
 """
 
 from __future__ import annotations
@@ -65,13 +59,10 @@ class HardGen:
     def s(self, alphabet: str, n: int) -> str:
         return "".join(self.r.choice(alphabet) for _ in range(n))
 
-    def b64_bytes(
-        self, n_bytes: int, *, urlsafe: bool = False, strip_pad: bool = False
-    ) -> str:
+    def b64_bytes(self, n_bytes: int, *, urlsafe: bool = False) -> str:
         raw = bytes(self.r.getrandbits(8) for _ in range(n_bytes))
         enc = base64.urlsafe_b64encode(raw) if urlsafe else base64.b64encode(raw)
-        out = enc.decode("ascii")
-        return out.rstrip("=") if strip_pad else out
+        return enc.decode("ascii")
 
     def add(
         self,
@@ -109,6 +100,16 @@ class HardGen:
 
     def cloud_saas_keys(self, n: int) -> None:
         cat = "pos:hard:cloud-saas-keys"
+        raw_kinds = {
+            "huggingface-token",
+            "linear-key",
+            "databricks-token",
+            "supabase-token",
+            "vault-token",
+            "grafana-sa-token",
+            "digitalocean-token",
+            "telegram-bot-token",
+        }
         for _ in range(n):
             generators = [
                 ("huggingface-token", "hf_" + self.s(B62, 34), "HF_TOKEN={v}"),
@@ -143,21 +144,7 @@ class HardGen:
                 ),
             ]
             kind, tok, tmpl = self.r.choice(generators)
-            # Also include raw unkeyed exposures half the time for prefixed formats.
-            if (
-                kind
-                in {
-                    "huggingface-token",
-                    "linear-key",
-                    "databricks-token",
-                    "supabase-token",
-                    "vault-token",
-                    "grafana-sa-token",
-                    "digitalocean-token",
-                    "telegram-bot-token",
-                }
-                and self.r.random() < 0.5
-            ):
+            if kind in raw_kinds and self.r.random() < 0.5:
                 tmpl = "config loaded: {v} (prod)"
             self.add_sub(cat, tmpl, tok, "SECRET", kind)
 
