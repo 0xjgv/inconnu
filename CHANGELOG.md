@@ -9,6 +9,10 @@ Removed (breaking)
   stored under reference-like keys such as `order_ref` it cleared 8 (7 cards, 1 token), so a model reading a masked
   description cannot judge that a value is safe to leave.
 
+Fixed
+- `redact_json()` redacts tuples and returns them as lists. It used to return them unredacted, which exposed rows passed
+  straight from a database driver such as `sqlite3`.
+
 ## 0.2.0 (2026-11-19)
 
 A rewrite as a one-way PII and secrets redactor for query results that reach AI agents. Breaking.

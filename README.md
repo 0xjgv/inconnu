@@ -71,7 +71,9 @@ wheel to PyPI. `make install-cli` installs the current checkout as the global `i
 - `redact_json(data)` redacts every string, integer, integral float and dict key in a JSON value,
   keeping its structure. Dict keys are the context for their values. A dict with `rows` (lists) and `cols` or
   `columns` (names, or objects with a `name`) gives each cell its column name. Two keys that redact to the same
-  placeholder become `[EMAIL]` and `[EMAIL] (2)`.
+  placeholder become `[EMAIL]` and `[EMAIL] (2)`. Tuples, such as database rows, are redacted and come back as lists.
+  Types JSON lacks (dates, bytes, `Decimal`) come back unchanged and unredacted, so convert them first, for example
+  with `json.loads(json.dumps(data, default=str))`.
 
 ## CLI
 

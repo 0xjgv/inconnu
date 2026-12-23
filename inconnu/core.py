@@ -8,6 +8,10 @@ from . import credentials, entropy, markdown, person, pii
 LOW = 0.5
 DETECTORS = (pii.find, credentials.find, person.find, entropy.find)
 MIN_LENGTH = 5  # shorter unkeyed cells cannot hold any detected type ("Dr Li" is 5)
+ARRAY = (
+    list,
+    tuple,
+)  # json.dumps writes both as arrays; database drivers return rows as tuples
 
 
 def _spans(text: str, key: str | None) -> list[tuple]:
@@ -90,14 +94,15 @@ def redact_json(data):
     """Redact every string, integer and dict key in a JSON value; dict keys and column names give context.
 
     A dict with "rows" (lists) and "cols" or "columns" (names or {"name": ...}) gives each row cell its column name.
-    Two keys that redact to the same placeholder become "[EMAIL]" and "[EMAIL] (2)".
+    Two keys that redact to the same placeholder become "[EMAIL]" and "[EMAIL] (2)". Tuples come back as lists.
+    Types JSON lacks (dates, bytes, Decimal) come back unchanged and unredacted: convert them first.
     """
     cells: list[str] = []
     keys: list[str | None] = []
 
     def columns(node: dict) -> list | None:
         cols = node.get("cols", node.get("columns"))
-        if isinstance(cols, list) and isinstance(node.get("rows"), list):
+        if isinstance(cols, ARRAY) and isinstance(node.get("rows"), ARRAY):
             return [c.get("name") if isinstance(c, dict) else c for c in cols]
         return None
 
@@ -114,7 +119,7 @@ def redact_json(data):
                             for cell, name in zip(row, names)
                         ]
                         + [walk(cell, key, visit) for cell in row[len(names) :]]
-                        if isinstance(row, list)
+                        if isinstance(row, ARRAY)
                         else walk(row, key, visit)
                         for row in v
                     ]
@@ -128,7 +133,7 @@ def redact_json(data):
                     next_suffix[base] = n + 1
                 out[name] = value
             return out
-        if isinstance(node, list):
+        if isinstance(node, ARRAY):
             return [walk(v, key, visit) for v in node]
         if isinstance(node, (str, int, float)) and not isinstance(node, bool):
             return visit(node, key)
