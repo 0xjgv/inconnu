@@ -275,6 +275,20 @@ def test_redact_json_gives_row_cells_their_column_names():
     assert redact_json(data)["rows"] == [["[SECRET:generic]", "hunter"]]
 
 
+def test_redact_json_treats_tuples_as_arrays():
+    # Database drivers return each row as a tuple. The third cell has no column name.
+    data = {
+        "columns": ("password", "email"),
+        "rows": [("hunter", "jane.doe@example.org", "+1 415-555-2671")],
+        "contacts": ("jane.doe@example.org", ("Jane Doe",)),
+    }
+    assert redact_json(data) == {
+        "columns": ["password", "email"],
+        "rows": [["[SECRET:generic]", "[EMAIL]", "[PHONE]"]],
+        "contacts": ["[EMAIL]", ["[PERSON]"]],
+    }
+
+
 def test_redact_json_uses_keys_and_keeps_structure():
     data = {
         "rows": [
