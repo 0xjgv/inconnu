@@ -1,5 +1,3 @@
-"""Regression tests for URL password boundaries, code-call filtering, and secret_key parity."""
-
 import json
 import time
 

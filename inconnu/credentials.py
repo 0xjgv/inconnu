@@ -27,6 +27,7 @@ from ._keys import (
 from ._keys import (
     KeyInfo,
     classify_key,
+    is_secret_key,
 )
 
 URL_USERINFO_PREFIX = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]{1,20}://[^\s:/@?#]{0,64}:")
@@ -123,7 +124,7 @@ RULES = [
     ),
     (
         "url-password",
-        rf"{URL_USERINFO_PREFIX.pattern}(?P<s>\S+)@(?:[\w.-]+|\[[0-9A-Fa-f:.]+\])",
+        rf"{URL_USERINFO_PREFIX.pattern}(?P<s>[^\s\"'<>]+)@(?:[\w.-]+|\[[0-9A-Fa-f:.]+\])",
         0.97,
         ("://",),
     ),
@@ -178,9 +179,13 @@ COOKIE_PREFERENCES = frozenset({"theme", "locale", "language", "color_scheme"})
 COOKIE_ATTRIBUTES = frozenset(
     {"path", "domain", "expires", "max-age", "samesite", "priority"}
 )
-# host:8080/path?x=a@b (or ?, #): a port then a path, query or fragment, not user:password@host
-URL_PORT = re.compile(r"\d+[/#?]")
-_NON_WS = re.compile(r"\S+")
+URL_PORT = re.compile(r"(?P<port>\d+)[/#?]")
+_URL_TOKEN = re.compile(r"[^\s\"'<>]+")
+_URL_SCHEME = re.compile(r"\b(?P<scheme>[A-Za-z][A-Za-z0-9+.-]{1,20})://")
+_URL_HOST = re.compile(
+    r"(?P<host>[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?|\[[0-9A-Fa-f:.]+\])"
+    r"(?P<port>:\d{1,5})?(?:[/?#]|[.,;)}\]\x60]*$)"
+)
 
 _PROV_CS = re.compile(
     r"\$(?:2|argon2)|_(?:live_|test_)|A(?:3T|BIA|CCA|Iza|KIA|SIA)|bcrypt_"
@@ -233,11 +238,17 @@ PLACEHOLDER = re.compile(
     r"changeme|redacted|hidden|example|test|xxx+)|\*+|\.{3}|<[^>]*>|\$\{[^}]*\}?|\{\{.*\}\}|%\(?\w*\)?s|"
     r"\$[A-Z][A-Z0-9_]*|\$[a-z][a-z_]*|)$"
 )
-# get_secret(), foo(bar/baz), os.environ[...], $(gh ...): code calls/subscripts and shell
-# command substitutions, not random passwords that merely contain '(' in the middle.
+_CODE_CALL_ATOM = (
+    r"""(?:[A-Za-z_][A-Za-z0-9_]*|-?\d+|"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')"""
+)
+_CODE_CALL_ARGS = rf"\([ \t]*(?:{_CODE_CALL_ATOM}(?:[ \t]*[,./=:+-][ \t]*{_CODE_CALL_ATOM})*)?[ \t]*\)"
+_CODE_SUBSCRIPT = r"""\[[ \t]*(?:[A-Za-z_][A-Za-z0-9_.]*|-?\d+|"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')[ \t]*\]"""
 CODE_CALL = re.compile(
-    r"^(?:(?:[a-z_][a-z0-9_]*|[A-Za-z_][A-Za-z_]*)(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:\([^\r\n]*|\[[^\r\n]*)"
-    r"|\$\([A-Za-z_][\w.-]*)$"
+    rf"(?:(?:[a-z_][a-z0-9_]*|[A-Za-z_][A-Za-z_]*)(?:\.[A-Za-z_][A-Za-z0-9_]*)*"
+    rf"(?:{_CODE_CALL_ARGS}|{_CODE_SUBSCRIPT})"
+    rf"(?:\.[A-Za-z_][A-Za-z0-9_]*{_CODE_CALL_ARGS})*"
+    rf"|\$\([A-Za-z_][\w.-]*(?:[ \t]+[^)\r\n]*)?\))"
+    r"(?=$|[\s\"'\x60,;)}\]<>])"
 )
 CODE_VALUE = re.compile(
     r":$|^(?:os|process|self|this|config|settings|env|request|req|ctx|params|args|kwargs|cls)\."
@@ -246,7 +257,7 @@ _ALPHA_UNDER = re.compile(r"[A-Za-z_]+")
 
 
 def secret_key(key: str | None) -> bool:
-    return classify_key(key).is_secret
+    return is_secret_key(key)
 
 
 def value_confidence(value: str, quoted: bool, code_assignment: bool = False) -> float:
@@ -258,8 +269,8 @@ def value_confidence(value: str, quoted: bool, code_assignment: bool = False) ->
         if len(value) < 4:
             return 0.5  # a short literal under a secret name (a PIN, "abc"): uncertain
         return 0.9 if len(value) >= 8 or not value.isalpha() else 0.7
-    if CODE_CALL.match(value) or (code_assignment and CODE_VALUE.search(value)):
-        return 0.0  # os.environ[...], get_secret(), settings.TOKEN, $(gh ...)
+    if CODE_CALL.fullmatch(value) or (code_assignment and CODE_VALUE.search(value)):
+        return 0.0
     if value.isdigit():
         return 0.6 if len(value) >= 6 else 0.9
     if _ALPHA_UNDER.fullmatch(value):
@@ -290,20 +301,85 @@ def _jwe_spans(text: str):
             yield m.span()
 
 
+def _select_url_host(
+    text: str, pw_start: int, slice_end: int
+) -> tuple[int, re.Match[str]] | None:
+    fallback: tuple[int, re.Match[str]] | None = None
+    pos = pw_start
+    while (at := text.find("@", pos, slice_end)) != -1:
+        host_m = _URL_HOST.match(text, at + 1, slice_end)
+        if host_m is not None:
+            host = host_m.group("host")
+            if host_m.group("port") is not None or "." in host or host[0] == "[":
+                return at, host_m
+            fallback = (at, host_m)
+        pos = at + 1
+    return fallback
+
+
+def _is_port_prefix(
+    text: str,
+    scheme: str,
+    authority_start: int,
+    pw_start: int,
+    at: int,
+    slice_end: int,
+) -> bool:
+    port_m = URL_PORT.match(text, pw_start, at)
+    if port_m is None:
+        return False
+    if text.find("=", pw_start, at) != -1:
+        return True
+    port = port_m.group("port")
+    return (
+        scheme.lower() in ("http", "https")
+        and "." in text[authority_start : pw_start - 1]
+        and len(port) <= 5
+        and int(port) <= 65535
+        and text.find("@", at + 1, slice_end) == -1
+    )
+
+
 def url_password_candidates(text: str):
-    """Try a full password match at most once per non-whitespace token."""
     if "@" not in text or "://" not in text:
         return
-    for token in _NON_WS.finditer(text):
-        at = text.rfind("@", token.start(), token.end())
-        if at <= token.start():
+    for token in _URL_TOKEN.finditer(text):
+        tok_start, tok_end = token.span()
+        first_scheme = text.find("://", tok_start, tok_end)
+        if first_scheme == -1:
             continue
-        # The earliest possible prefix can reach every later host in the token.
-        prefix = URL_USERINFO_PREFIX.search(text, token.start(), at - 1)
-        while prefix and URL_PORT.match(text, prefix.end()):
-            prefix = URL_USERINFO_PREFIX.search(text, prefix.end(), at - 1)
-        if prefix and (match := URL_PASSWORD.match(text, prefix.start(), token.end())):
-            yield match
+        next_at = text.find("@", first_scheme + 3, tok_end)
+        if next_at == -1:
+            continue
+        scheme_iter = _URL_SCHEME.finditer(text, tok_start, tok_end)
+        cur = next(scheme_iter, None)
+        while cur is not None:
+            nxt = next(scheme_iter, None)
+            slice_start = cur.start()
+            authority_start = cur.end()
+            scheme = cur.group("scheme")
+            slice_end = nxt.start() if nxt is not None else tok_end
+            cur = nxt
+            if next_at < slice_start:
+                next_at = text.find("@", slice_start, tok_end)
+                if next_at == -1:
+                    break
+            if next_at >= slice_end:
+                continue
+            prefix = URL_USERINFO_PREFIX.match(text, slice_start, slice_end)
+            if prefix is None:
+                continue
+            pw_start = prefix.end()
+            selected = _select_url_host(text, pw_start, slice_end)
+            if selected is None:
+                continue
+            at, host_m = selected
+            if at <= pw_start or _is_port_prefix(
+                text, scheme, authority_start, pw_start, at, slice_end
+            ):
+                continue
+            if match := URL_PASSWORD.match(text, slice_start, host_m.end("host")):
+                yield match
 
 
 def _private_keys(text: str):
@@ -518,6 +594,14 @@ def _collect(
                     and BRACKET_PLACEHOLDER.fullmatch(text, start, end + 1)
                 ):
                     continue
+                raw = val_m.group(group)
+                if (
+                    group == "bare"
+                    and ("(" in raw or "[" in raw)
+                    and (call_m := CODE_CALL.match(text, start)) is not None
+                    and call_m.end() >= end
+                ):
+                    continue
                 operator = text[m.end("kw") : start]
                 code_assignment = (
                     operator[0].isspace()
@@ -525,7 +609,7 @@ def _collect(
                     and operator.strip() == "="
                 )
                 conf = value_confidence(
-                    val_m.group(group),
+                    raw,
                     quoted=group != "bare",
                     code_assignment=code_assignment,
                 )
