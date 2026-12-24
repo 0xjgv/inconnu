@@ -10,6 +10,7 @@ from ._keys import classify_key
 PIPE = re.compile(r"\\[\\|]|(?P<separator>\|)")
 DIVIDER = re.compile(r":?-+:?")
 HEADER_SPACES = re.compile(r"[ -]+")
+_HEADER_FORMAT = re.compile(r"(?<!\w)[`*_]+|[`*_]+(?!\w)")
 
 
 def _cells(line: str) -> list[tuple[int, int]]:
@@ -64,7 +65,9 @@ def find(text: str, _key: str | None):
                 columns.append((key, detector))
         else:
             headers = [
-                HEADER_SPACES.sub("_", line[start:end].strip().strip("`*_").strip())
+                HEADER_SPACES.sub(
+                    "_", _HEADER_FORMAT.sub("", line[start:end].strip()).strip()
+                )
                 for start, end in cells
             ]
         offset += len(line)

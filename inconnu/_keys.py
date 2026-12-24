@@ -51,7 +51,9 @@ COMPANY_PARENTS = frozenset(
     }
 )
 SINGLE_NAME_PREFIXES = frozenset({"first", "last", "given", "family", "sur"})
-PHONE_KEY = re.compile(r"(?i)(?:phone|mobile|cell|tel|fax|msisdn)")
+PHONE_KEY = re.compile(
+    r"(?i)(?:phone|mobile|msisdn|(?<![a-z])(?:tel|fax|cell)(?![a-z]))"
+)
 SSN_KEY = re.compile(r"(?i)(?:ssn|social_?security)")
 CARD_KEY = re.compile(
     r"(?i)(?:card|ccn|(?<![a-z])pan(?![a-z])|credit|visa|mastercard|amex|(?<![a-z])cc[_-]?(?:num|number|no))"
@@ -147,7 +149,7 @@ def _classify_key_compute(key: str) -> KeyInfo:
         is_name and leaf.removesuffix("name").rstrip("_") in SINGLE_NAME_PREFIXES
     )
 
-    is_phone = bool(PHONE_KEY.search(component))
+    is_phone = bool(PHONE_KEY.search(snake_comp))
     is_ssn = bool(SSN_KEY.search(component))
     is_card = bool(CARD_KEY.search(component))
     is_non_card = not is_card and bool(NON_CARD_KEY.search(snake_full))
