@@ -138,3 +138,16 @@ def test_phone_validator_has_no_global_lru_cache():
     assert not hasattr(pii._phone, "cache_info")
     assert redact("+1 415-555-2671")[0] == "[PHONE]"
     assert redact("4155552671", key="phone")[0] == "[PHONE]"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Contact: John Smith Inc Review",
+        "Contact: John Smith GmbH Team",
+        "Assigned to John Smith Ltd Report",
+        "Reviewed by Maria Rossi S.r.l. Billing",
+    ],
+)
+def test_mentions_with_corp_suffix_before_trailing_words_stay_visible(text):
+    assert redact(text) == (text, [])

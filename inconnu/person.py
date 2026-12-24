@@ -335,17 +335,11 @@ def _mentions(text: str):
             span_end = m.start("subject") + end
             if not team:
                 n_subject_words = len(subject.split())
-                if (
-                    CORP_SUFFIX.match(text, span_end) is not None
-                    or words[n_subject_words - 1].group().rstrip(".,").casefold()
-                    in _CORP_SUFFIX_WORDS
-                    or (
-                        n_subject_words >= 2
-                        and CORP_SUFFIX.match(
-                            text, m.start("subject") + words[n_subject_words - 2].end()
-                        )
-                        is not None
-                    )
+                if words[n_subject_words - 1].group().rstrip(
+                    ".,"
+                ).casefold() in _CORP_SUFFIX_WORDS or any(
+                    CORP_SUFFIX.match(text, m.start("subject") + word.end()) is not None
+                    for word in words[:n_subject_words]
                 ):
                     continue
                 span_end = _extend_span(text, span_end)
