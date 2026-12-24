@@ -233,35 +233,87 @@ def redact_json(data):
     Two keys that redact to the same placeholder become "[EMAIL]" and "[EMAIL] (2)". Tuples come back as lists.
     Types JSON lacks (dates, bytes, Decimal, sets, sqlite3.Row) come back unchanged and unredacted: convert them first.
     """
-    cells: list[str] = []
-    keys: list[str | None] = []
+    seen_by_key: dict[str | None, dict[str, str | None]] = {}
+    key_infos: dict[str | None, KeyInfo] = {None: NO_KEY}
+    miss = _MISS
+
+    def redact_str(txt: str, ctx_key: str | None) -> str | None:
+        bucket = seen_by_key.get(ctx_key)
+        if bucket is None:
+            bucket = {}
+            seen_by_key[ctx_key] = bucket
+            ki = NO_KEY if ctx_key is None else classify_key(ctx_key)
+            key_infos[ctx_key] = ki
+        else:
+            cached = bucket.get(txt, miss)
+            if cached is not miss:
+                return cached
+            ki = key_infos[ctx_key]
+        spans = _spans(txt, ctx_key, ki)
+        if spans:
+            redacted = _apply(txt, spans)
+            bucket[txt] = redacted
+            return redacted
+        bucket[txt] = None
+        return None
 
     def columns(node: dict) -> list | None:
-        cols = node.get("cols", node.get("columns"))
+        cols = node.get("cols")
+        if cols is None:
+            cols = node.get("columns")
         if isinstance(cols, ARRAY) and isinstance(node.get("rows"), ARRAY):
             return [c.get("name") if isinstance(c, dict) else c for c in cols]
         return None
 
-    def walk(node, key, visit):
+    def walk(node, key: str | None, parent: str | None = None):
+        if isinstance(node, str):
+            res = redact_str(node, key)
+            return node if res is None else res
         if isinstance(node, dict):
             names = columns(node)
             out = {}
-            next_suffix = {}
+            next_suffix: dict[object, int] = {}
             for k, v in node.items():
                 if k == "rows" and names:
-                    value = [
-                        [
-                            walk(cell, name if isinstance(name, str) else key, visit)
-                            for cell, name in zip(row, names)
-                        ]
-                        + [walk(cell, key, visit) for cell in row[len(names) :]]
-                        if isinstance(row, ARRAY)
-                        else walk(row, key, visit)
-                        for row in v
+                    col_keys = [
+                        (
+                            name if isinstance(name, str) else key,
+                            name
+                            if isinstance(name, str) and "." not in name
+                            else parent,
+                        )
+                        for name in names
                     ]
+                    n_cols = len(col_keys)
+                    value = []
+                    for row in v:
+                        if isinstance(row, ARRAY):
+                            out_row = [
+                                walk(cell, ck, cp)
+                                for cell, (ck, cp) in zip(row, col_keys)
+                            ]
+                            if len(row) > n_cols:
+                                out_row.extend(
+                                    walk(cell, key, parent) for cell in row[n_cols:]
+                                )
+                            value.append(out_row)
+                        else:
+                            value.append(walk(row, key, parent))
                 else:
-                    value = walk(v, k if isinstance(k, str) else key, visit)
-                name = base = visit(k, None) if isinstance(k, str) else k
+                    if isinstance(k, str):
+                        if "." in k:
+                            child_key, child_parent = k, None
+                        else:
+                            child_key = f"{parent}.{k}" if parent else k
+                            child_parent = k
+                    else:
+                        child_key, child_parent = key, parent
+                    value = walk(v, child_key, child_parent)
+                if isinstance(k, str):
+                    res = redact_str(k, None)
+                    name = base = k if res is None else res
+                else:
+                    name = base = k
                 if name in out:
                     n = next_suffix.get(base, 2)
                     while (name := f"{base} ({n})") in out:
@@ -270,29 +322,16 @@ def redact_json(data):
                 out[name] = value
             return out
         if isinstance(node, ARRAY):
-            return [walk(v, key, visit) for v in node]
-        if isinstance(node, (str, int, float)) and not isinstance(node, bool):
-            return visit(node, key)
+            return [walk(v, key, parent) for v in node]
+        if isinstance(node, (int, float)) and not isinstance(node, bool):
+            # An integral float (4155552671.0 from a database driver) is checked as the integer it holds.
+            txt = (
+                str(int(node))
+                if isinstance(node, float) and node.is_integer()
+                else str(node)
+            )
+            res = redact_str(txt, key)
+            return node if res is None else res
         return node
 
-    def text(node) -> str:
-        # An integral float (4155552671.0 from a database driver) is checked as the integer it holds.
-        return (
-            str(int(node))
-            if isinstance(node, float) and node.is_integer()
-            else str(node)
-        )
-
-    def collect(node, key):
-        cells.append(text(node))
-        keys.append(key)
-        return node
-
-    walk(data, None, collect)
-    results = iter(redact_batch(cells, keys))
-
-    def replace(node, key):
-        redacted, findings = next(results)
-        return redacted if findings or isinstance(node, str) else node
-
-    return walk(data, None, replace)
+    return walk(data, None)
