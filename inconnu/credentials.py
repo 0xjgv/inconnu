@@ -183,8 +183,8 @@ URL_PORT = re.compile(r"(?P<port>\d+)[/#?]")
 _URL_TOKEN = re.compile(r"[^\s\"'<>]+")
 _URL_SCHEME = re.compile(r"\b(?P<scheme>[A-Za-z][A-Za-z0-9+.-]{1,20})://")
 _URL_HOST = re.compile(
-    r"(?P<host>[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?|\[[0-9A-Fa-f:.]+\])"
-    r"(?P<port>:\d{1,5})?(?:[/?#]|[.,;)}\]\x60]*$)"
+    r"(?P<host>\w(?:[\w.-]*\w)?|\[[0-9A-Fa-f:.]+\])"
+    r"(?P<port>:\d{1,5})?(?:[/?#|]|\\(?:[\"'nrt\\]|$)|[.,;)}\]\x60]*$)"
 )
 
 _PROV_CS = re.compile(
@@ -304,17 +304,26 @@ def _jwe_spans(text: str):
 def _select_url_host(
     text: str, pw_start: int, slice_end: int
 ) -> tuple[int, re.Match[str]] | None:
+    dotted: tuple[int, re.Match[str]] | None = None
     fallback: tuple[int, re.Match[str]] | None = None
     pos = pw_start
     while (at := text.find("@", pos, slice_end)) != -1:
         host_m = _URL_HOST.match(text, at + 1, slice_end)
         if host_m is not None:
             host = host_m.group("host")
-            if host_m.group("port") is not None or "." in host or host[0] == "[":
-                return at, host_m
-            fallback = (at, host_m)
+            if host_m.group("port") is not None or host[0] == "[":
+                if dotted is None or (
+                    text.find("?", dotted[1].end(), at) == -1
+                    and text.find("#", dotted[1].end(), at) == -1
+                ):
+                    return at, host_m
+            elif "." in host:
+                if dotted is None:
+                    dotted = (at, host_m)
+            else:
+                fallback = (at, host_m)
         pos = at + 1
-    return fallback
+    return dotted or fallback
 
 
 def _is_port_prefix(
@@ -331,9 +340,10 @@ def _is_port_prefix(
     if text.find("=", pw_start, at) != -1:
         return True
     port = port_m.group("port")
+    authority = text[authority_start : pw_start - 1]
     return (
         scheme.lower() in ("http", "https")
-        and "." in text[authority_start : pw_start - 1]
+        and ("." in authority or authority.lower() == "localhost")
         and len(port) <= 5
         and int(port) <= 65535
         and text.find("@", at + 1, slice_end) == -1

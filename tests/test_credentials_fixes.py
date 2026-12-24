@@ -250,3 +250,59 @@ def test_secret_key_matches_classify_key(key):
 )
 def test_query_secrets_use_secret_key_classification(text, expected):
     assert redact(text)[0] == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "https://u:mySecret123@db.café.local/path",
+            "https://u:[SECRET:url-password]@db.café.local/path",
+        ),
+        (
+            json.dumps(
+                {"message": json.dumps({"dsn": "postgres://u:mySecret123@db.internal"})}
+            ),
+            json.dumps(
+                {
+                    "message": json.dumps(
+                        {"dsn": "postgres://u:[SECRET:url-password]@db.internal"}
+                    )
+                }
+            ),
+        ),
+        (
+            json.dumps({"log": "postgres://u:my!Secret@db.internal\nnext"}),
+            json.dumps({"log": "postgres://u:[SECRET:url-password]@db.internal\nnext"}),
+        ),
+        (
+            "https://u:pw1@db1.internal|https://u:pw2@db2.internal",
+            "https://u:[SECRET:url-password]@db1.internal|https://u:[SECRET:url-password]@db2.internal",
+        ),
+        (
+            "curl https://u:pw1@db1.internal|cat",
+            "curl https://u:[SECRET:url-password]@db1.internal|cat",
+        ),
+        (
+            "postgres://u:pass@foo.com/bar@db.internal:5432/prod",
+            "postgres://u:[SECRET:url-password]@db.internal:5432/prod",
+        ),
+        (
+            "https://user:token123@api.example.com/users/alice@corp.com/profile",
+            "https://user:[SECRET:url-password]@api.example.com/users/alice@corp.com/profile",
+        ),
+        (
+            "https://localhost:8080/path@evil.com",
+            "https://localhost:8080/path@evil.com",
+        ),
+    ],
+)
+def test_url_host_idn_escapes_pipes_ports_and_localhost(text, expected):
+    assert redact(text)[0] == expected
+
+
+def test_many_at_signs_in_single_url_slice_stays_linear():
+    payload = "https://u:" + "@a.b/" * 10_000
+    t0 = time.perf_counter()
+    redact(payload)
+    assert time.perf_counter() - t0 < 1.0
