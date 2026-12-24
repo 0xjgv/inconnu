@@ -1,5 +1,3 @@
-"""Regression tests for dotted-key leaf classification, nested JSON context, and Markdown headers."""
-
 from datetime import date
 from decimal import Decimal
 
@@ -257,3 +255,12 @@ def test_markdown_table_headers_use_unified_classification_and_strip_formatting(
     out, _ = redact(table)
     assert out == expected
     assert redact(out) == (expected, [])
+
+
+def test_redact_json_dotted_domain_key_does_not_suppress_child_person_name():
+    assert redact_json({"example.org": {"name": "John Smith"}}) == {
+        "example.org": {"name": "[PERSON]"}
+    }
+    assert redact_json({"data": {"companies": [{"name": "Morgan Stanley"}]}}) == {
+        "data": {"companies": [{"name": "Morgan Stanley"}]}
+    }
