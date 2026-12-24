@@ -114,14 +114,19 @@ TEAM_HEADS = frozenset(
 PLURAL_TEAM_HEADS = frozenset(
     {"team", "squad", "guild", "unit", "department", "committee"}
 )
-# Next words that make a first name part of a company, product or UI label (from the eval negatives).
-NOT_SURNAME = frozenset(
-    "As Access Update Updates Review Request Admin Admins Settings Report Rule Scan Issue Team Project "
+_ORG_SUFFIX_WORDS = frozenset(
+    "Team Project "
     "Inc Corp Corporation Company Co Ltd Pvt Sp GmbH Group Holdings Technologies Technology Financial Bank "
     "Capital Partners Associates Labs Systems Solutions Software Security Services Consulting Media Health "
     "Insurance Motors Foods Energy Industries International Global Ventures".split()
 )
-_NOT_SURNAME_FOLD = frozenset(w.casefold() for w in NOT_SURNAME)
+_TRAILING_UI_WORDS = frozenset(
+    "As Access Update Updates Review Request Admin Admins Settings Report Rule Scan Issue".split()
+)
+NOT_SURNAME = _ORG_SUFFIX_WORDS | _TRAILING_UI_WORDS
+_ORG_SUFFIX_FOLD = frozenset(w.casefold() for w in _ORG_SUFFIX_WORDS)
+_TRAILING_UI_FOLD = frozenset(w.casefold() for w in _TRAILING_UI_WORDS)
+_NOT_SURNAME_FOLD = _ORG_SUFFIX_FOLD | _TRAILING_UI_FOLD
 _CORP_SUFFIX_WORDS = frozenset(
     "inc corp corporation company co ltd llc llp plc pvt gmbh ag kg sp".split()
 )
@@ -329,10 +334,18 @@ def _mentions(text: str):
         if team or _person_subject(subject, title):
             span_end = m.start("subject") + end
             if not team:
+                n_subject_words = len(subject.split())
                 if (
                     CORP_SUFFIX.match(text, span_end) is not None
-                    or words[len(subject.split()) - 1].group().rstrip(".,").casefold()
+                    or words[n_subject_words - 1].group().rstrip(".,").casefold()
                     in _CORP_SUFFIX_WORDS
+                    or (
+                        n_subject_words >= 2
+                        and CORP_SUFFIX.match(
+                            text, m.start("subject") + words[n_subject_words - 2].end()
+                        )
+                        is not None
+                    )
                 ):
                     continue
                 span_end = _extend_span(text, span_end)
@@ -341,6 +354,14 @@ def _mentions(text: str):
                 span_end,
                 team,
             )
+
+
+def _ends_with_org(text: str, word_m: re.Match[str]) -> bool:
+    return (
+        word_m.group().casefold() in _ORG_SUFFIX_FOLD
+        or text[word_m.end() : word_m.end() + 2] == " &"
+        or CORP_SUFFIX.match(text, word_m.end()) is not None
+    )
 
 
 def _bare_name_column(stripped: str, words: list[str]) -> bool:
@@ -458,17 +479,7 @@ def _collect(
         return
     # Unkeyed, cue-free ASCII prose needs whitespace before an uppercase word (Title Last or First Last).
     if is_ascii and not has_cue:
-        ws_up = (
-            _SPACE_UPPER
-            if (
-                "\t" not in text
-                and "\n" not in text
-                and "\r" not in text
-                and "\x0b" not in text
-                and "\x0c" not in text
-            )
-            else _WS_UPPER
-        )
+        ws_up = _SPACE_UPPER if text.isprintable() else _WS_UPPER
         if ws_up.search(text) is None:
             return
 
@@ -507,7 +518,8 @@ def _collect(
                 title = TITLE.search(text, max(0, start - 14), start)
                 if title:
                     end = _extend_span(text, first_w.end())
-                    out.append((title.start(), end, "PERSON", 0.9, "names"))
+                    if CORP_SUFFIX.match(text, end) is None:
+                        out.append((title.start(), end, "PERSON", 0.9, "names"))
             return
 
     n_words = len(words_m)
@@ -584,13 +596,17 @@ def _collect(
         if first.lower() in {"hi", "dear", "thanks"} and j > i + 1:
             i += 1
             continue
-        if (
-            last_w.casefold() in _NOT_SURNAME_FOLD
-            or text[words_m[j].end() : words_m[j].end() + 2] == " &"
-            or CORP_SUFFIX.match(text, words_m[j].end()) is not None
-        ):
-            i = j + 1
+        run_end = j
+        if _ends_with_org(text, words_m[j]):
+            i = run_end + 1 + post_trimmed
             continue
+        while j > i and words_m[j].group().casefold() in _TRAILING_UI_FOLD:
+            j -= 1
+        if j != run_end:
+            if j == i or _ends_with_org(text, words_m[j]):
+                i = run_end + 1 + post_trimmed
+                continue
+            last_w = words_m[j].group()
         known_first = _in_set(first, _FIRST_NAMES)
         known_last = _in_set(last_w, _SURNAMES) and not _common(last_w)
         if (
@@ -625,7 +641,7 @@ def _collect(
             conf = 0.0
         if conf:
             out.append((start, end, "PERSON", conf, "names"))
-            i = j + 1 + post_trimmed
+            i = run_end + 1 + post_trimmed
         else:
             i += 1
 

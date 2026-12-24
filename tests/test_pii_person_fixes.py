@@ -1,5 +1,3 @@
-"""Regression tests for person-name boundaries, Unicode SSN validation, and phone cache removal."""
-
 import pytest
 
 from inconnu import pii, redact
