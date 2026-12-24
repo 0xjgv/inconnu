@@ -257,3 +257,15 @@ def classify_key(key: str | None) -> KeyInfo:
     if not key:
         return NO_KEY
     return _STATIC_KEYS.get(key) or _classify_key_compute(key)
+
+
+def is_secret_key(key: str | None) -> bool:
+    if not key:
+        return False
+    if (info := _STATIC_KEYS.get(key)) is not None:
+        return info.is_secret
+    component = key.rsplit(".", 1)[-1] if "." in key else key
+    if not 0 < len(component) <= 64:
+        return False
+    snake_comp = component if component.islower() else CAMEL.sub("_", component).lower()
+    return bool(SECRET_KEY.search(snake_comp) or SESSION_KEY.search(key))
