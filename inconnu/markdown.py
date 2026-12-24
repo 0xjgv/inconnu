@@ -5,10 +5,12 @@ from __future__ import annotations
 import re
 
 from . import credentials, person, pii
+from ._keys import classify_key
 
 PIPE = re.compile(r"\\[\\|]|(?P<separator>\|)")
 DIVIDER = re.compile(r":?-+:?")
 HEADER_SPACES = re.compile(r"[ -]+")
+_HEADER_FORMAT = re.compile(r"(?<!\w)[`*_]+|[`*_]+(?!\w)")
 
 
 def _cells(line: str) -> list[tuple[int, int]]:
@@ -51,18 +53,21 @@ def find(text: str, _key: str | None):
             DIVIDER.fullmatch(line[start:end].strip()) for start, end in cells
         ):
             for key in headers:
-                if credentials.secret_key(key):
+                ki = classify_key(key)
+                if ki.is_secret:
                     detector = credentials.find
-                elif person.NAME_KEY.fullmatch(key):
+                elif ki.is_name:
                     detector = person.find
-                elif pii.PHONE_FIELD.fullmatch(key):
+                elif ki.is_phone or ki.is_ssn or ki.is_card:
                     detector = pii.find
                 else:
                     detector = None
                 columns.append((key, detector))
         else:
             headers = [
-                HEADER_SPACES.sub("_", line[start:end].strip().strip("`"))
+                HEADER_SPACES.sub(
+                    "_", _HEADER_FORMAT.sub("", line[start:end].strip()).strip()
+                )
                 for start, end in cells
             ]
         offset += len(line)
