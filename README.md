@@ -134,6 +134,11 @@ Every candidate gets a confidence, reported in its finding. Below 0.5 it is drop
 Low-confidence candidates (a bare word under `PASSWORD=`, a random token with no key nearby, a 16-digit run that
 passes Luhn, a name with an unknown first name) are redacted too.
 
+Internationalized email domain labels and Unicode horizontal spaces in grouped card numbers are supported without
+changing finding offsets. Free text explicitly labeled as a version can retain an IPv4-shaped value; RFC 2606 example
+domains and RFC 5737 documentation addresses require nearby example/documentation context to stay visible. Explicit
+PII fields still redact. A free-text label is heuristic, not evidence that an untrusted input contains no PII.
+
 ## Evals
 
 `make eval` generates labeled data (synthetic positives for every type; negatives shaped like Corgea data plus real
