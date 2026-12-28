@@ -137,7 +137,10 @@ passes Luhn, a name with an unknown first name) are redacted too.
 Internationalized email domain labels and Unicode horizontal spaces in grouped card numbers are supported without
 changing finding offsets. Free text explicitly labeled as a version can retain an IPv4-shaped value; RFC 2606 example
 domains and RFC 5737 documentation addresses require nearby example/documentation context to stay visible. Explicit
-PII fields still redact. A free-text label is heuristic, not evidence that an untrusted input contains no PII.
+PII fields still redact, including nested JSON keys. A free-text label is heuristic, not evidence that an untrusted input contains no PII.
+Card candidates rejected by Luhn or issuer validation are retried at Unicode horizontal-space boundaries, not within digit runs.
+Explicit AWS access-key ID assignments and structured fields use the generic credential context detector even when their
+literal values do not match the provider-format regex; code references and placeholders retain the existing exclusions.
 
 ## Evals
 
