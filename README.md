@@ -142,9 +142,10 @@ Card candidates rejected by Luhn or issuer validation are retried at Unicode hor
 Explicit AWS access-key ID assignments and structured fields use the generic credential context detector even when their
 literal values do not match the provider-format regex; code references and placeholders retain the existing exclusions.
 Fixed-format AWS and GitHub credentials can be detected after underscore delimiters. Embedded live Stripe keys require
-additional mixed-character evidence. Bounded same-line concatenations of quoted literal fragments are checked for those
-provider formats without evaluating expressions; a recognized credential's full original expression is redacted. Dynamic
-expressions, arbitrary encodings, and unquoted fragments are not reconstructed.
+additional mixed-character evidence. Bounded same-line concatenations of 2–6 quoted literal fragments are checked for
+AWS, GitHub, Stripe, Google API and npm credentials without evaluating expressions; only the recognized literal span is
+redacted. Reconstructed Stripe live/webhook credentials require additional mixed-character evidence. Longer or dynamic
+expressions, arbitrary encodings, and unquoted fragments are not guaranteed to be reconstructed.
 
 ## Evals
 

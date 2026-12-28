@@ -43,7 +43,7 @@ RULES = [
     ),
     (
         "github-token",
-        r"(?<![^\W_])(?:gh[pousr]_[0-9A-Za-z]{36}(?![0-9A-Za-z])|github_pat_[0-9A-Za-z_]{82}\b)",
+        r"(?<![^\W_])(?:gh[pousr]_[0-9A-Za-z]{36}(?![0-9A-Za-z])|github_pat_[0-9A-Za-z_]{82}(?![^\W_]))",
         0.99,
         ("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"),
     ),
@@ -218,7 +218,8 @@ _LITERAL_CONCAT = re.compile(
 _CONCAT_PROVIDER_RULES = tuple(
     item
     for item in _TOKEN_RULES
-    if item[0] in {"aws-access-key", "github-token", "stripe-key"}
+    if item[0]
+    in {"aws-access-key", "github-token", "stripe-key", "google-api-key", "npm-token"}
 )
 
 
@@ -499,12 +500,15 @@ def _collect_rules(rules: tuple, text: str, lower: str, out: list[tuple]) -> Non
                 break
 
 
-def _plausible_live_stripe(value: str) -> bool:
+def _plausible_stripe(value: str) -> bool:
     # A variable-length key inside a larger identifier needs stronger evidence
     # than the provider prefix alone: a substantial mixed letter/digit run.
-    if not value.startswith(("sk_live_", "rk_live_")) or len(value) < 28:
+    prefix = next(
+        (p for p in ("sk_live_", "rk_live_", "whsec_") if value.startswith(p)), ""
+    )
+    if not prefix or len(value) - len(prefix) < 20:
         return False
-    for m in _STRIPE_SEGMENT.finditer(value, 8):
+    for m in _STRIPE_SEGMENT.finditer(value, len(prefix)):
         segment = m.group()
         if sum(a.isdigit() != b.isdigit() for a, b in zip(segment, segment[1:])) >= 3:
             return True
@@ -518,15 +522,44 @@ def _plausible_live_stripe(value: str) -> bool:
     return False
 
 
+def _literal_credential(value: str) -> tuple[str, float] | None:
+    for kind, pattern, conf, _, _ in _CONCAT_PROVIDER_RULES:
+        if (
+            kind == "stripe-key"
+            and value.startswith(("sk_live_", "rk_live_", "whsec_"))
+            and not _plausible_stripe(value)
+        ):
+            continue
+        if pattern.fullmatch(value):
+            return kind, conf
+    return None
+
+
 def _collect_literal_credentials(text: str, out: list[tuple]) -> None:
     for m in _LITERAL_CONCAT.finditer(text):
-        value = "".join(part.group()[1:-1] for part in _LITERAL.finditer(m.group()))
-        for kind, pattern, conf, _, _ in _CONCAT_PROVIDER_RULES:
-            if kind == "stripe-key" and not _plausible_live_stripe(value):
-                continue
-            if pattern.fullmatch(value):
-                out.append((m.start(), m.end(), f"SECRET:{kind}", conf, "rule"))
-                break
+        parts = list(_LITERAL.finditer(text, m.start(), m.end()))
+        values = [part.group()[1:-1] for part in parts]
+        start = 0
+        # At most six terms: check whole contiguous term ranges, keeping adjacent
+        # unrelated literals intact. Never evaluate code or cross a dynamic term.
+        while start < len(parts) - 1:
+            for end in range(len(parts), start + 1, -1):
+                match = _literal_credential("".join(values[start:end]))
+                if match is not None:
+                    kind, conf = match
+                    out.append(
+                        (
+                            parts[start].start(),
+                            parts[end - 1].end(),
+                            f"SECRET:{kind}",
+                            conf,
+                            "rule",
+                        )
+                    )
+                    start = end
+                    break
+            else:
+                start += 1
 
 
 def _collect(
@@ -566,7 +599,7 @@ def _collect(
         _collect_rules(_TOKEN_RULES, text, lower, out)
         if "_sk_live_" in text or "_rk_live_" in text:
             for m in _EMBEDDED_STRIPE.finditer(text):
-                if _plausible_live_stripe(m.group()):
+                if _plausible_stripe(m.group()):
                     out.append((m.start(), m.end(), "SECRET:stripe-key", 0.9, "rule"))
     if "+" in text and ('"' in text or "'" in text):
         _collect_literal_credentials(text, out)
