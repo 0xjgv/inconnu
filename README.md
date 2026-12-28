@@ -141,6 +141,10 @@ PII fields still redact, including nested JSON keys. A free-text label is heuris
 Card candidates rejected by Luhn or issuer validation are retried at Unicode horizontal-space boundaries, not within digit runs.
 Explicit AWS access-key ID assignments and structured fields use the generic credential context detector even when their
 literal values do not match the provider-format regex; code references and placeholders retain the existing exclusions.
+Fixed-format AWS and GitHub credentials can be detected after underscore delimiters. Embedded live Stripe keys require
+additional mixed-character evidence. Bounded same-line concatenations of quoted literal fragments are checked for those
+provider formats without evaluating expressions; a recognized credential's full original expression is redacted. Dynamic
+expressions, arbitrary encodings, and unquoted fragments are not reconstructed.
 
 ## Evals
 
