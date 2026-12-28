@@ -306,3 +306,47 @@ def test_many_at_signs_in_single_url_slice_stays_linear():
     t0 = time.perf_counter()
     redact(payload)
     assert time.perf_counter() - t0 < 1.0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "AWS_ACCESS_KEY_ID=partially-masked-1234",
+            "AWS_ACCESS_KEY_ID=[SECRET:generic]",
+        ),
+        (
+            'aws_access_key_id: "rotated-key-1234"',
+            'aws_access_key_id: "[SECRET:generic]"',
+        ),
+        (
+            'AWS_ACCESS_KEY_ID=os.getenv("AWS_ACCESS_KEY_ID")',
+            'AWS_ACCESS_KEY_ID=os.getenv("AWS_ACCESS_KEY_ID")',
+        ),
+        (
+            "AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}",
+            "AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}",
+        ),
+        ("AWS_ACCESS_KEY_ID=example", "AWS_ACCESS_KEY_ID=example"),
+        ("access_key_id=public-record-1234", "access_key_id=public-record-1234"),
+        (
+            "AWS_ACCESS_KEY_ID_FILE=/etc/credentials",
+            "AWS_ACCESS_KEY_ID_FILE=/etc/credentials",
+        ),
+    ],
+)
+def test_explicit_aws_access_key_id_assignment(text, expected):
+    assert redact(text)[0] == expected
+
+
+def test_explicit_aws_access_key_id_in_nested_json():
+    from inconnu import redact_json
+
+    value = {
+        "credentials": {"awsAccessKeyId": "partially-masked-1234"},
+        "access_key_id": "public-record-1234",
+    }
+    assert redact_json(value) == {
+        "credentials": {"awsAccessKeyId": "[SECRET:generic]"},
+        "access_key_id": "public-record-1234",
+    }
