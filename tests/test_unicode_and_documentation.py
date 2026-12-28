@@ -2,7 +2,7 @@
 
 import pytest
 
-from inconnu import redact
+from inconnu import redact, redact_json
 
 
 @pytest.mark.parametrize("separator", ["\u2009", "\u202f", "\u00a0", "\u2003"])
@@ -73,3 +73,18 @@ def test_reserved_documentation_value_with_explicit_context_stays_visible(text):
 )
 def test_context_exemptions_do_not_override_sensitive_fields(text, key, expected):
     assert redact(text, key=key)[0] == expected
+
+
+def test_free_text_context_keeps_structured_pii_fields_protected():
+    row = {
+        "note": "version 3.8.2.1; host 192.168.10.5",
+        "ip_address": "version 4.12.3.8",
+        "email": "placeholder test@example.net",
+        "contact": "контакт@пример.рф",
+    }
+    assert redact_json(row) == {
+        "note": "version 3.8.2.1; host [IP]",
+        "ip_address": "version [IP]",
+        "email": "placeholder [EMAIL]",
+        "contact": "[EMAIL]",
+    }
