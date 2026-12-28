@@ -45,8 +45,10 @@ PHONE = re.compile(
 EXTENSION = re.compile(r"\s?(?:x|ext\.?)\s?\d{1,6}$")
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b")
 _IBAN_HINT = re.compile(r"[A-Z]{2}\d{2}")
+_CARD_UNICODE_SPACES = r"\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000"
+_CARD_UNICODE_SEPARATOR = re.compile(rf"[{_CARD_UNICODE_SPACES}]")
 CARD = re.compile(
-    r"(?<![\w.+-])\d(?:[ \u00a0\u1680\u2000-\u200a\u202f\u205f\u3000-]?\d){11,18}(?![\w-]|\.\d)"
+    rf"(?<![\w.+-])\d(?:[ {_CARD_UNICODE_SPACES}-]?\d){{11,18}}(?![\w-]|\.\d)"
 )
 _CARD_ASCII = re.compile(
     r"(?<![A-Za-z0-9_.+-])[0-9](?:[ -]?[0-9]){11,18}(?![A-Za-z0-9_-]|\.[0-9])"
@@ -276,7 +278,7 @@ def _collect(
     if not has_at and not has_digit and not has_colon:
         return
 
-    free_text = key is None or key.lower() in _FREE_TEXT_KEYS
+    free_text = key is None or key.rsplit(".", 1)[-1].lower() in _FREE_TEXT_KEYS
     if has_at:
         if url_pw_spans is None:
             url_passwords = (
@@ -382,9 +384,22 @@ def _collect(
     if digits >= 12:
         non_card_key = key_info.is_non_card
         card_pat = _CARD_ASCII if is_ascii else CARD
-        for m in card_pat.finditer(text):
-            s, e = m.start(), m.end()
+        pos = 0
+        while (m := card_pat.search(text, pos)) is not None:
+            s, e = m.span()
+            pos = e
             conf = _card(m.group(), card_key, text, s, e, non_card_key)
+            if not conf and not is_ascii:
+                boundaries = list(_CARD_UNICODE_SEPARATOR.finditer(text, s, e))
+                # Retry only at newly allowed separators, not inside digit runs.
+                for boundary in reversed(boundaries):
+                    cut = boundary.start()
+                    if conf := _card(text[s:cut], card_key, text, s, cut, non_card_key):
+                        e = pos = cut
+                        break
+                if not conf and boundaries:
+                    pos = boundaries[0].end()
+                    continue
             if conf:
                 if conf >= 0.9:
                     covered.append((s, e))

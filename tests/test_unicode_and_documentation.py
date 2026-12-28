@@ -88,3 +88,54 @@ def test_free_text_context_keeps_structured_pii_fields_protected():
         "email": "placeholder [EMAIL]",
         "contact": "[EMAIL]",
     }
+
+
+@pytest.mark.parametrize("separator", ["\u2009", "\u202f", "\u00a0"])
+@pytest.mark.parametrize("grouping", [" ", "\u2009"])
+def test_pan_before_unrelated_unicode_separated_digits(separator, grouping):
+    card = grouping.join(["4111"] + ["1111"] * 3)
+    text = f"charge: {card}{separator}12"
+    out, findings = redact(text)
+    assert out == f"charge: [CARD]{separator}12"
+    assert [(f["type"], f["start"], f["end"]) for f in findings] == [
+        ("CARD", 8, 8 + len(card))
+    ]
+
+
+@pytest.mark.parametrize("separator", ["\n", "\r", "\r\n"])
+def test_card_does_not_span_line_boundary(separator):
+    text = f"4111\u20091111{separator}1111\u20091111"
+    assert not any(f["type"] == "CARD" for f in redact(text)[1])
+    assert redact(text) == (text, [])
+
+
+def test_nested_context_keeps_structured_pii_fields_protected():
+    row = {
+        "event": {
+            "Note": "version 3.8.2.1; host 192.168.10.5",
+            "message": "placeholder test@example.net",
+            "ip_address": "version 4.12.3.8",
+            "email": "placeholder test@example.net",
+        }
+    }
+    assert redact_json(row) == {
+        "event": {
+            "Note": "version 3.8.2.1; host [IP]",
+            "message": "placeholder test@example.net",
+            "ip_address": "version [IP]",
+            "email": "placeholder [EMAIL]",
+        }
+    }
+
+
+@pytest.mark.parametrize("prefix", ["12", "123456"])
+@pytest.mark.parametrize("suffix", ["", "\u20093"])
+def test_pan_after_unrelated_unicode_separated_digits(prefix, suffix):
+    card = "\u2009".join(["4111"] + ["1111"] * 3)
+    text = f"{prefix}\u2009{card}{suffix}"
+    assert redact(text)[0] == f"{prefix}\u2009[CARD]{suffix}"
+
+
+def test_card_does_not_retry_inside_contiguous_digit_run():
+    text = "411111111111111112"
+    assert redact(text) == (text, [])
