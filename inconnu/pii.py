@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from functools import lru_cache
 
 from phonenumbers import (
     NumberParseException,
@@ -444,6 +443,11 @@ def _ipv6(value: str) -> bool:
 
 
 def _ssn(value: str) -> bool:
+    if not value.isascii():
+        try:
+            value = "".join("-" if c == "-" else str(int(c)) for c in value)
+        except ValueError:
+            return False
     area, group, serial = value.split("-")
     return (
         area not in ("000", "666")
@@ -542,7 +546,6 @@ def _card(
     return 0.0
 
 
-@lru_cache(maxsize=4096)  # table columns repeat values
 def _phone(value: str, phone_key: bool) -> float:
     if "x" in value or "ext" in value:
         value = EXTENSION.sub("", value)
