@@ -31,6 +31,9 @@ from .credentials import url_password_candidates
 EMAIL = re.compile(
     r"(?<![\w.%+/-])[\w.%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}\b"
 )
+_EMAIL_UNICODE = re.compile(
+    r"(?<![\w.%+/-])[\w.%+-]{1,64}@(?:[^\W_](?:(?:[^\W_]|-){0,61}[^\W_])?\.)+[^\W\d_]{2,24}\b"
+)
 # A plus or 00 prefix, then digit groups split by one separator each; contiguous runs only after a prefix.
 PHONE = re.compile(
     r"(?<![\w+/.:-])(?:(?:\+|00)\d{1,4}[ .-]?(?:\(\d{1,5}\)[ .-]?)?\d{1,12}(?:[ .-]\d{1,10}){0,5}"
@@ -40,7 +43,11 @@ PHONE = re.compile(
 EXTENSION = re.compile(r"\s?(?:x|ext\.?)\s?\d{1,6}$")
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b")
 _IBAN_HINT = re.compile(r"[A-Z]{2}\d{2}")
-CARD = re.compile(r"(?<![\w.+-])\d(?:[ -]?\d){11,18}(?![\w-]|\.\d)")
+_CARD_UNICODE_SPACES = r"\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000"
+_CARD_UNICODE_SEPARATOR = re.compile(rf"[{_CARD_UNICODE_SPACES}]")
+CARD = re.compile(
+    rf"(?<![\w.+-])\d(?:[ {_CARD_UNICODE_SPACES}-]?\d){{11,18}}(?![\w-]|\.\d)"
+)
 _CARD_ASCII = re.compile(
     r"(?<![A-Za-z0-9_.+-])[0-9](?:[ -]?[0-9]){11,18}(?![A-Za-z0-9_-]|\.[0-9])"
 )
@@ -105,6 +112,26 @@ NATIONAL_REGIONS = (
 )
 _LUHN_DOUBLE = (0, 2, 4, 6, 8, 1, 3, 5, 7, 9)
 _EMAIL_DOMAIN_CHARS = re.compile(r"[A-Za-z0-9.-]*")
+_EMAIL_UNICODE_DOMAIN_CHARS = re.compile(r"[\w.-]*")
+_VERSION_BEFORE = re.compile(r"(?i)\b(?:version|semver)[ \t:=]+v?$")
+_DOC_BEFORE = re.compile(
+    r"(?i)\b(?:example|placeholder|documentation|sample)[ \t:=\x22\x27\x60]+$"
+)
+_DOC_AFTER = re.compile(
+    r"(?i)[ \t\x22\x27\x60]*(?:in quotes[ \t]+)?(?:is[ \t]+)?(?:documentation|docs)\b"
+)
+_RFC2606_EMAIL_DOMAINS = frozenset({"example.com", "example.net", "example.org"})
+_RFC5737_IPV4_PREFIXES = ("192.0.2.", "198.51.100.", "203.0.113.")
+_FREE_TEXT_KEYS = frozenset(
+    {"text", "body", "message", "description", "comment", "note", "title"}
+)
+
+
+def _has_doc_context(text: str, start: int, end: int) -> bool:
+    return bool(
+        _DOC_BEFORE.search(text, max(0, start - 48), start)
+        or _DOC_AFTER.match(text, end, min(len(text), end + 48))
+    )
 
 
 def _build_region_length_index() -> dict[tuple[bool, int], tuple[str, ...]]:
@@ -148,9 +175,11 @@ def _build_region_length_index() -> dict[tuple[bool, int], tuple[str, ...]]:
 _REGIONS_BY_LEN = _build_region_length_index()
 
 
-def _iter_emails(text: str):
+def _iter_emails(text: str, is_ascii: bool):
+    pattern = EMAIL if is_ascii else _EMAIL_UNICODE
+    domain_chars = _EMAIL_DOMAIN_CHARS if is_ascii else _EMAIL_UNICODE_DOMAIN_CHARS
     if len(text) <= 200:
-        yield from EMAIL.finditer(text)
+        yield from pattern.finditer(text)
         return
     # Scan bounded windows around each '@', expanding across the full domain so long domains never truncate.
     pos = 0
@@ -158,9 +187,9 @@ def _iter_emails(text: str):
     n = len(text)
     while (at := text.find("@", pos)) != -1:
         win_start = max(seen_end, at - 66)
-        dom_end = _EMAIL_DOMAIN_CHARS.match(text, at + 1).end()
+        dom_end = domain_chars.match(text, at + 1).end()
         win_end = min(n, dom_end + 1)
-        for m in EMAIL.finditer(text, win_start, win_end):
+        for m in pattern.finditer(text, win_start, win_end):
             if m.start() >= seen_end:
                 seen_end = m.end()
                 yield m
@@ -246,6 +275,7 @@ def _collect(
     if not has_at and not has_digit and not has_colon:
         return
 
+    free_text = key is None or key.rsplit(".", 1)[-1].lower() in _FREE_TEXT_KEYS
     if has_at:
         if url_pw_spans is None:
             url_passwords = (
@@ -255,7 +285,7 @@ def _collect(
             )
         else:
             url_passwords = url_pw_spans
-        for m in _iter_emails(text):
+        for m in _iter_emails(text, is_ascii):
             val = m.group()
             at_idx = val.find("@")
             local, domain = val[:at_idx], val[at_idx + 1 :]
@@ -265,6 +295,12 @@ def _collect(
                 continue
             if url_passwords and any(
                 s < m.end() and m.start() < e for s, e in url_passwords
+            ):
+                continue
+            if (
+                free_text
+                and domain.lower() in _RFC2606_EMAIL_DOMAINS
+                and _has_doc_context(text, m.start(), m.end())
             ):
                 continue
             out.append((m.start(), m.end(), "EMAIL", 0.95, "regex"))
@@ -309,6 +345,14 @@ def _collect(
             if conf:
                 s, e = m.start(), m.end()
                 covered.append((s, e))
+                if free_text and (
+                    _VERSION_BEFORE.search(text, max(0, s - 24), s)
+                    or (
+                        m.group().startswith(_RFC5737_IPV4_PREFIXES)
+                        and _has_doc_context(text, s, e)
+                    )
+                ):
+                    continue
                 out.append((s, e, "IP", conf, "ipaddress"))
 
     if digits < 7:  # every remaining type needs 7+ digits
@@ -337,9 +381,21 @@ def _collect(
     if digits >= 12:
         non_card_key = key_info.is_non_card
         card_pat = _CARD_ASCII if is_ascii else CARD
-        for m in card_pat.finditer(text):
-            s, e = m.start(), m.end()
+        pos = 0
+        while (m := card_pat.search(text, pos)) is not None:
+            s, e = m.span()
+            pos = e
             conf = _card(m.group(), card_key, text, s, e, non_card_key)
+            if not conf and not is_ascii:
+                boundaries = list(_CARD_UNICODE_SEPARATOR.finditer(text, s, e))
+                for boundary in reversed(boundaries):
+                    cut = boundary.start()
+                    if conf := _card(text[s:cut], card_key, text, s, cut, non_card_key):
+                        e = pos = cut
+                        break
+                if not conf and boundaries:
+                    pos = boundaries[0].end()
+                    continue
             if conf:
                 if conf >= 0.9:
                     covered.append((s, e))

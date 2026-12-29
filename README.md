@@ -134,6 +134,19 @@ Every candidate gets a confidence, reported in its finding. Below 0.5 it is drop
 Low-confidence candidates (a bare word under `PASSWORD=`, a random token with no key nearby, a 16-digit run that
 passes Luhn, a name with an unknown first name) are redacted too.
 
+Internationalized email domain labels and Unicode horizontal spaces in grouped card numbers are supported without
+changing finding offsets. Free text explicitly labeled as a version can retain an IPv4-shaped value; RFC 2606 example
+domains and RFC 5737 documentation addresses require nearby example/documentation context to stay visible. Explicit
+PII fields still redact, including nested JSON keys. A free-text label is heuristic, not evidence that an untrusted input contains no PII.
+Card candidates rejected by Luhn or issuer validation are retried at Unicode horizontal-space boundaries, not within digit runs.
+Explicit AWS access-key ID assignments and structured fields use the generic credential context detector even when their
+literal values do not match the provider-format regex; code references and placeholders retain the existing exclusions.
+Fixed-format AWS and GitHub credentials can be detected after underscore delimiters. Embedded live Stripe keys require
+additional mixed-character evidence. Bounded same-line concatenations of 2–6 quoted literal fragments are checked for
+AWS, GitHub, Stripe, Google API and npm credentials without evaluating expressions; only the recognized literal span is
+redacted. Reconstructed Stripe live/webhook credentials require additional mixed-character evidence. Longer or dynamic
+expressions, arbitrary encodings, and unquoted fragments are not guaranteed to be reconstructed.
+
 ## Evals
 
 `make eval` generates labeled data (synthetic positives for every type; negatives shaped like Corgea data plus real

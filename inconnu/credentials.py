@@ -37,13 +37,13 @@ URL_USERINFO_PREFIX = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]{1,20}://[^\s:/@?#]{0
 RULES = [
     (
         "aws-access-key",
-        r"\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b",
+        r"(?<![^\W_])(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}(?![^\W_])",
         0.97,
         ("AKIA", "ASIA", "ABIA", "ACCA", "A3T"),
     ),
     (
         "github-token",
-        r"\b(?:gh[pousr]_[0-9A-Za-z]{36}(?![0-9A-Za-z])|github_pat_[0-9A-Za-z_]{82}\b)",
+        r"(?<![^\W_])(?:gh[pousr]_[0-9A-Za-z]{36}(?![0-9A-Za-z])|github_pat_[0-9A-Za-z_]{82}(?![^\W_]))",
         0.99,
         ("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"),
     ),
@@ -206,6 +206,21 @@ _TOKEN_RULES = tuple(
     for item in _OTHER_RULES
     if item[0] not in ("slack-webhook", "discord-webhook", "bearer", "basic-auth")
 )
+
+_EMBEDDED_STRIPE = re.compile(r"(?<=_)[sr]k_live_[A-Za-z0-9_-]{20,}")
+_STRIPE_SEGMENT = re.compile(r"[A-Za-z0-9]{10,}")
+_LITERAL_PART = r"""(?:"[A-Za-z0-9_-]{1,128}"|'[A-Za-z0-9_-]{1,128}')"""
+_LITERAL = re.compile(_LITERAL_PART)
+_OVERLAPPING_LITERAL_WINDOWS = re.compile(
+    rf"""(?<![\w\\'"])(?=(?P<window>{_LITERAL_PART}(?:[ \t]{{0,8}}\+[ \t]{{0,8}}{_LITERAL_PART}){{1,5}}))"""
+)
+_CONCAT_PROVIDER_RULES = tuple(
+    item
+    for item in _TOKEN_RULES
+    if item[0]
+    in {"aws-access-key", "github-token", "stripe-key", "google-api-key", "npm-token"}
+)
+
 
 # Keyword-first anchor on lowercased text; CI fallback handles length-expanding Unicode such as 'İ'.
 _KW_ASSIGN = re.compile(
@@ -484,6 +499,56 @@ def _collect_rules(rules: tuple, text: str, lower: str, out: list[tuple]) -> Non
                 break
 
 
+def _plausible_stripe(value: str) -> bool:
+    prefix = next(
+        (p for p in ("sk_live_", "rk_live_", "whsec_") if value.startswith(p)), ""
+    )
+    if not prefix or len(value) - len(prefix) < 20:
+        return False
+    for m in _STRIPE_SEGMENT.finditer(value, len(prefix)):
+        segment = m.group()
+        if sum(a.isdigit() != b.isdigit() for a, b in zip(segment, segment[1:])) >= 3:
+            return True
+        if (
+            min(sum(c.isupper() for c in segment), sum(c.islower() for c in segment))
+            >= len(segment) / 4
+            and sum(a.isupper() != b.isupper() for a, b in zip(segment, segment[1:]))
+            >= 3
+        ):
+            return True
+    return False
+
+
+def _literal_credential(value: str) -> tuple[str, float] | None:
+    for kind, pattern, conf, _, _ in _CONCAT_PROVIDER_RULES:
+        if (
+            kind == "stripe-key"
+            and value.startswith(("sk_live_", "rk_live_", "whsec_"))
+            and not _plausible_stripe(value)
+        ):
+            continue
+        if pattern.fullmatch(value):
+            return kind, conf
+    return None
+
+
+def _collect_literal_credentials(text: str, out: list[tuple]) -> None:
+    redacted_until = 0
+    for m in _OVERLAPPING_LITERAL_WINDOWS.finditer(text):
+        start, stop = m.span("window")
+        if start < redacted_until:
+            continue
+        parts = list(_LITERAL.finditer(text, start, stop))
+        values = [part.group()[1:-1] for part in parts]
+        for end in range(len(parts), 1, -1):
+            match = _literal_credential("".join(values[:end]))
+            if match is not None:
+                kind, conf = match
+                redacted_until = parts[end - 1].end()
+                out.append((start, redacted_until, f"SECRET:{kind}", conf, "rule"))
+                break
+
+
 def _collect(
     text: str,
     lower: str,
@@ -519,6 +584,12 @@ def _collect(
 
     if has_prov:
         _collect_rules(_TOKEN_RULES, text, lower, out)
+        if "_sk_live_" in text or "_rk_live_" in text:
+            for m in _EMBEDDED_STRIPE.finditer(text):
+                if _plausible_stripe(m.group()):
+                    out.append((m.start(), m.end(), "SECRET:stripe-key", 0.9, "rule"))
+    if "+" in text and ('"' in text or "'" in text):
+        _collect_literal_credentials(text, out)
 
     if "-----" in text and "private key" in lower:
         for start, end in _private_keys(text):
