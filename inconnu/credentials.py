@@ -207,13 +207,12 @@ _TOKEN_RULES = tuple(
     if item[0] not in ("slack-webhook", "discord-webhook", "bearer", "basic-auth")
 )
 
-# Delimited provider keys can be embedded in compound log identifiers or split across literals.
 _EMBEDDED_STRIPE = re.compile(r"(?<=_)[sr]k_live_[A-Za-z0-9_-]{20,}")
 _STRIPE_SEGMENT = re.compile(r"[A-Za-z0-9]{10,}")
 _LITERAL_PART = r"""(?:"[A-Za-z0-9_-]{1,128}"|'[A-Za-z0-9_-]{1,128}')"""
 _LITERAL = re.compile(_LITERAL_PART)
-_LITERAL_CONCAT = re.compile(
-    rf"""(?<![\w\\'"]){_LITERAL_PART}(?:[ \t]{{0,8}}\+[ \t]{{0,8}}{_LITERAL_PART}){{1,5}}"""
+_OVERLAPPING_LITERAL_WINDOWS = re.compile(
+    rf"""(?<![\w\\'"])(?=(?P<window>{_LITERAL_PART}(?:[ \t]{{0,8}}\+[ \t]{{0,8}}{_LITERAL_PART}){{1,5}}))"""
 )
 _CONCAT_PROVIDER_RULES = tuple(
     item
@@ -501,8 +500,6 @@ def _collect_rules(rules: tuple, text: str, lower: str, out: list[tuple]) -> Non
 
 
 def _plausible_stripe(value: str) -> bool:
-    # A variable-length key inside a larger identifier needs stronger evidence
-    # than the provider prefix alone: a substantial mixed letter/digit run.
     prefix = next(
         (p for p in ("sk_live_", "rk_live_", "whsec_") if value.startswith(p)), ""
     )
@@ -536,30 +533,20 @@ def _literal_credential(value: str) -> tuple[str, float] | None:
 
 
 def _collect_literal_credentials(text: str, out: list[tuple]) -> None:
-    for m in _LITERAL_CONCAT.finditer(text):
-        parts = list(_LITERAL.finditer(text, m.start(), m.end()))
+    redacted_until = 0
+    for m in _OVERLAPPING_LITERAL_WINDOWS.finditer(text):
+        start, stop = m.span("window")
+        if start < redacted_until:
+            continue
+        parts = list(_LITERAL.finditer(text, start, stop))
         values = [part.group()[1:-1] for part in parts]
-        start = 0
-        # At most six terms: check whole contiguous term ranges, keeping adjacent
-        # unrelated literals intact. Never evaluate code or cross a dynamic term.
-        while start < len(parts) - 1:
-            for end in range(len(parts), start + 1, -1):
-                match = _literal_credential("".join(values[start:end]))
-                if match is not None:
-                    kind, conf = match
-                    out.append(
-                        (
-                            parts[start].start(),
-                            parts[end - 1].end(),
-                            f"SECRET:{kind}",
-                            conf,
-                            "rule",
-                        )
-                    )
-                    start = end
-                    break
-            else:
-                start += 1
+        for end in range(len(parts), 1, -1):
+            match = _literal_credential("".join(values[:end]))
+            if match is not None:
+                kind, conf = match
+                redacted_until = parts[end - 1].end()
+                out.append((start, redacted_until, f"SECRET:{kind}", conf, "rule"))
+                break
 
 
 def _collect(

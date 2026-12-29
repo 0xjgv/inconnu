@@ -1,5 +1,3 @@
-"""Provider credentials in compound identifiers and literal expressions."""
-
 import random
 import string
 
@@ -95,7 +93,6 @@ def test_literal_reconstruction_with_single_and_double_quotes():
 
 
 def test_seeded_credential_boundary_matrix():
-    # Separate seed from the focused fixtures: 300 embedded, 300 split, 800 controls.
     rng = random.Random(229031)  # noqa: S311 - deterministic synthetic test data
     for i in range(100):
         aws = "AKIA" + "".join(rng.choices("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", k=16))
@@ -152,7 +149,6 @@ def test_fine_grained_pat_trailing_underscore():
     text = prefix + value + suffix
     assert redact(text, key="trace_id")[0] == prefix + f"[SECRET:{kind}]" + suffix
     assert redact(text, key="trace_id")[1][0]["end"] == len(prefix) + len(value)
-    # An additional contiguous alphanumeric character is not a delimiter.
     assert redact(value + "x", key="trace_id") == (value + "x", [])
 
 
@@ -242,3 +238,40 @@ def test_seeded_extended_provider_matrix():
             "package@latest",
         ):
             assert redact(text) == (text, [])
+
+
+@pytest.mark.parametrize("leading_count", [1, 2, 5, 6, 9])
+def test_six_term_credential_at_any_literal_offset(leading_count):
+    kind, value = _tokens(7)[0]
+    expression = " + ".join(
+        f'"{p}"'
+        for p in (
+            value[:2],
+            value[2:4],
+            value[4:8],
+            value[8:12],
+            value[12:16],
+            value[16:],
+        )
+    )
+    prefix = '"owner_" + ' * leading_count
+    suffix = ' + "_event"'
+    out, findings = redact(prefix + expression + suffix)
+    assert out == prefix + f"[SECRET:{kind}]" + suffix
+    assert [(f["type"], f["start"], f["end"]) for f in findings] == [
+        (f"SECRET:{kind}", len(prefix), len(prefix) + len(expression))
+    ]
+
+
+def test_two_six_term_credentials_in_same_expression():
+    kind, first = _tokens(7)[0]
+    _, second = _tokens(74)[0]
+
+    def expression(value):
+        return " + ".join(
+            f'"{value[a:b]}"'
+            for a, b in zip((0, 2, 4, 8, 12, 16), (2, 4, 8, 12, 16, len(value)))
+        )
+
+    text = expression(first) + " + " + expression(second)
+    assert redact(text)[0] == f"[SECRET:{kind}] + [SECRET:{kind}]"

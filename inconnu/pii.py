@@ -32,7 +32,6 @@ from .credentials import url_password_candidates
 EMAIL = re.compile(
     r"(?<![\w.%+/-])[\w.%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}\b"
 )
-# Match internationalized domain labels directly, preserving original offsets.
 _EMAIL_UNICODE = re.compile(
     r"(?<![\w.%+/-])[\w.%+-]{1,64}@(?:[^\W_](?:(?:[^\W_]|-){0,61}[^\W_])?\.)+[^\W\d_]{2,24}\b"
 )
@@ -122,9 +121,8 @@ _DOC_BEFORE = re.compile(
 _DOC_AFTER = re.compile(
     r"(?i)[ \t\x22\x27\x60]*(?:in quotes[ \t]+)?(?:is[ \t]+)?(?:documentation|docs)\b"
 )
-# RFC 2606 example domains and RFC 5737 documentation-only IPv4 blocks.
-_DOC_EMAIL_DOMAINS = frozenset({"example.com", "example.net", "example.org"})
-_DOC_IPV4_PREFIXES = ("192.0.2.", "198.51.100.", "203.0.113.")
+_RFC2606_EMAIL_DOMAINS = frozenset({"example.com", "example.net", "example.org"})
+_RFC5737_IPV4_PREFIXES = ("192.0.2.", "198.51.100.", "203.0.113.")
 _FREE_TEXT_KEYS = frozenset(
     {"text", "body", "message", "description", "comment", "note", "title"}
 )
@@ -302,7 +300,7 @@ def _collect(
                 continue
             if (
                 free_text
-                and domain.lower() in _DOC_EMAIL_DOMAINS
+                and domain.lower() in _RFC2606_EMAIL_DOMAINS
                 and _has_doc_context(text, m.start(), m.end())
             ):
                 continue
@@ -351,7 +349,7 @@ def _collect(
                 if free_text and (
                     _VERSION_BEFORE.search(text, max(0, s - 24), s)
                     or (
-                        m.group().startswith(_DOC_IPV4_PREFIXES)
+                        m.group().startswith(_RFC5737_IPV4_PREFIXES)
                         and _has_doc_context(text, s, e)
                     )
                 ):
@@ -391,7 +389,6 @@ def _collect(
             conf = _card(m.group(), card_key, text, s, e, non_card_key)
             if not conf and not is_ascii:
                 boundaries = list(_CARD_UNICODE_SEPARATOR.finditer(text, s, e))
-                # Retry only at newly allowed separators, not inside digit runs.
                 for boundary in reversed(boundaries):
                     cut = boundary.start()
                     if conf := _card(text[s:cut], card_key, text, s, cut, non_card_key):

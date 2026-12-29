@@ -1,5 +1,3 @@
-"""Regression cases for Unicode candidate boundaries and explicit technical context."""
-
 import pytest
 
 from inconnu import redact, redact_json
