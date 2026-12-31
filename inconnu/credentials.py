@@ -65,6 +65,25 @@ RULES = [
         0.97,
         ("sk-",),
     ),
+    (
+        "digitalocean-token",
+        r"(?<![^\W_])do[opr]_v1_[0-9a-f]{64}(?![0-9A-Za-z])",
+        0.99,
+        ("_v1_",),
+    ),
+    (
+        "vault-token",
+        # A digit or capital tells a token from code such as hvs.get_secret_from_store.
+        r"(?<![A-Za-z0-9])hv[bsr]\.(?=[a-z_-]*[A-Z0-9])[A-Za-z0-9_-]{20,}",
+        0.97,
+        ("hvs.", "hvb.", "hvr."),
+    ),
+    (
+        "telegram-bot-token",
+        r"(?<![0-9])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])",
+        0.97,
+        (":aa",),
+    ),
     ("slack-token", r"\bxox[abposr]-(?:\d+-)+[0-9A-Za-z-]{10,}", 0.97, ("xox",)),
     (
         "slack-webhook",
@@ -161,6 +180,20 @@ JWE = re.compile(
     rf"(?<![\w.-])(?P<header>{_JWE_HEADER_START}[A-Za-z0-9_-]{{0,4094}})\.[A-Za-z0-9_-]*\."
     r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+(?![\w=-]|\.[\w.-])"
 )
+# One shell word: quoted strings, $(...), escapes and plain characters, in any mix. A quote that never closes is plain.
+# "&" separates commands only next to a space or another "&", so unquoted URLs with a query stay one word.
+# A ")" outside quotes ends the word: it closes the $(...) around the command.
+_SHELL_WORD = re.compile(
+    r"""(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\((?:[^()\r\n]|\([^()\r\n]*\))*\)|\\[^\r\n]|\\\r?\n(?=\S)"""
+    r"""|&(?![&\s])|[^\s\\\x60|;&<>)])+""",
+    re.DOTALL,
+)
+_SHELL_GAP = re.compile(r"(?:[ \t<>]|\\\r?\n)*")  # "<" and ">" only redirect
+_CURL = re.compile(r"\bcurl(?:\.exe)?(?=[ \t]|\\\r?\n)")
+# Short flags that take no argument can share the dash with -u, as in -su.
+_CURL_USER_OPTION = re.compile(
+    r"-[#0-9aBfgGiIjJklLMnNOpqRsSvZ]*[uU]|--(?:proxy-)?user(?:=|$)"
+)
 PEM_BEGIN = re.compile(r"-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----")
 PEM_END = re.compile(r"-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----")
 # Backticks and trailing ,;)}] belong to the surrounding prose or code, as for bare key=value values.
@@ -188,7 +221,7 @@ _URL_HOST = re.compile(
 )
 
 _PROV_CS = re.compile(
-    r"\$(?:2|argon2)|_(?:live_|test_)|A(?:3T|BIA|CCA|Iza|KIA|SIA)|bcrypt_"
+    r"\$(?:2|argon2)|_(?:live_|test_)|:AA|do[opr]_v1_|hv[bsr]\.|A(?:3T|BIA|CCA|Iza|KIA|SIA)|bcrypt_"
     r"|g(?:h[oprus]_|ithub_pat_|l(?:cbt-|dt-|p(?:at-|tt-)|rt-))"
     r"|npm_|p(?:bkdf2_|ypi-)|s(?:crypt\$|k-)|SG\.|whsec_|xox"
 )
@@ -499,6 +532,46 @@ def _collect_rules(rules: tuple, text: str, lower: str, out: list[tuple]) -> Non
                 break
 
 
+def _curl_passwords(text: str):
+    """(start, end) of each password in curl -u/-U/--user/--proxy-user USER:PASSWORD."""
+    seen = set()  # words already read, so a text full of "curl" is still read once
+    read_to = 0
+    for command in _CURL.finditer(text):
+        pos = command.end()
+        # A curl inside a word already read, as in "$(curl ...)", gets a bounded second reading.
+        limit = len(text) if pos >= read_to else pos + 2048
+        expects_user = False
+        while word := _SHELL_WORD.match(
+            text, _SHELL_GAP.match(text, pos, limit).end(), limit
+        ):
+            start, pos = word.span()
+            read_to = max(read_to, pos)
+            option = None if expects_user else _CURL_USER_OPTION.match(text, start, pos)
+            if option or expects_user:
+                value = option.end() if option else start
+                if span := _password_span(text, value, pos):
+                    yield span
+            expects_user = option is not None and option.end() == pos
+            if start in seen:
+                break
+            seen.add(start)
+
+
+def _password_span(text: str, start: int, end: int) -> tuple[int, int] | None:
+    """The part of a USER:PASSWORD shell word after the colon, without the quotes around it."""
+    colon = text.find(":", start, end)
+    if colon < 0:
+        return None
+    start_password, closing = colon + 1, text[end - 1]
+    if closing in "\"'":
+        if closing == text[start_password : start_password + 1] and end > colon + 2:
+            start_password += 1  # user:'password'
+            end -= 1
+        elif closing == text[start]:
+            end -= 1  # "user:password"
+    return (start_password, end) if start_password < end else None
+
+
 def _plausible_stripe(value: str) -> bool:
     prefix = next(
         (p for p in ("sk_live_", "rk_live_", "whsec_") if value.startswith(p)), ""
@@ -565,6 +638,7 @@ def _collect(
         or "$" in text
         or "A" in text
         or "SG." in text
+        or "hv" in text
         or "xox" in text
     ) and _PROV_CS.search(text) is not None
 
@@ -596,6 +670,12 @@ def _collect(
             out.append((start, end, "SECRET:private-key", 0.99, "rule"))
     if "earer" in lower or "basic" in lower:
         _collect_rules(_AUTH_HEADER_RULES, text, lower, out)
+    if "curl" in text and ":" in text:
+        for start, end in _curl_passwords(text):
+            value = text[start:end]
+            command_output = value.startswith("$(") and CODE_CALL.fullmatch(value)
+            if not command_output and value_confidence(value, quoted=True):
+                out.append((start, end, "SECRET:basic-auth", 0.9, "rule"))
 
     cookie_ranges = (
         _cookie_ranges(text, lower, key_info)
