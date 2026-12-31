@@ -21,7 +21,18 @@ def test_invalid_unicode_grouped_card_remains_visible():
 
 @pytest.mark.parametrize("prefix", ["contact: ", "context " * 35])
 @pytest.mark.parametrize(
-    "address", ["kontakt@bücher.de", "аlice@exаmple.org", "mail@пример.рф"]
+    "address",
+    [
+        "kontakt@bücher.de",
+        "аlice@exаmple.org",
+        "mail@пример.рф",
+        "mail@xn--e1afmkfd.xn--p1ai",
+        "mail@उदाहरण.भारत",
+        "उपयोगकर्ता@उदाहरण.भारत",
+        "mail@ఉదాహరణ.భారత్",
+        "mail@ตัวอย่าง.ไทย",
+        "kontakt@bu\u0308cher.de",
+    ],
 )
 def test_unicode_domain_email_redacts_original_span(prefix, address):
     out, findings = redact(prefix + address + " now")
@@ -31,14 +42,34 @@ def test_unicode_domain_email_redacts_original_span(prefix, address):
     ]
 
 
-@pytest.mark.parametrize("text", ["compiler version 4.12.3.8", "semver: 2.8.1.7"])
-def test_explicit_version_context_stays_visible(text):
+def test_ascii_text_with_punycode_tld_redacts_whole_address():
+    assert redact("mail user@example.xn--p1ai now")[0] == "mail [EMAIL] now"
+
+
+@pytest.mark.parametrize("filler", ["谢" * 80, "ปัญหามี" * 12])
+def test_email_inside_unspaced_script_is_redacted(filler):
+    assert "example" not in redact(f"{filler}user@example.com{filler}")[0]
+
+
+def test_addresses_joined_by_unspaced_script_are_each_redacted():
+    text = "联系alice@example.com和bob@example.com谢谢"
+    assert redact(text)[0] == "[EMAIL]和[EMAIL]谢谢"
+
+
+@pytest.mark.parametrize("text", ["compiler version 10.12.3.8", "semver: 0.8.1.7"])
+def test_version_shaped_like_non_public_address_stays_visible(text):
     assert redact(text) == (text, [])
 
 
+@pytest.mark.parametrize("address", ["81.2.69.142", "8.8.8.8", "4.12.3.8"])
+@pytest.mark.parametrize("label", ["Client version: ", "semver "])
+def test_public_address_after_version_label_is_redacted(label, address):
+    assert redact(label + address)[0] == f"{label}[IP]"
+
+
 def test_version_context_does_not_exempt_another_address():
-    assert redact("version 3.8.2.1; host 192.168.10.5")[0] == (
-        "version 3.8.2.1; host [IP]"
+    assert redact("version 10.8.2.1; host 192.168.10.5")[0] == (
+        "version 10.8.2.1; host [IP]"
     )
 
 
@@ -66,7 +97,7 @@ def test_reserved_documentation_value_with_explicit_context_stays_visible(text):
             "documentation example [IP]",
         ),
         ("placeholder test@example.net", "email", "placeholder [EMAIL]"),
-        ("version 4.12.3.8", "ip_address", "version [IP]"),
+        ("version 10.12.3.8", "ip_address", "version [IP]"),
     ],
 )
 def test_context_exemptions_do_not_override_sensitive_fields(text, key, expected):
@@ -75,13 +106,13 @@ def test_context_exemptions_do_not_override_sensitive_fields(text, key, expected
 
 def test_free_text_context_keeps_structured_pii_fields_protected():
     row = {
-        "note": "version 3.8.2.1; host 192.168.10.5",
-        "ip_address": "version 4.12.3.8",
+        "note": "version 10.8.2.1; host 192.168.10.5",
+        "ip_address": "version 10.12.3.8",
         "email": "placeholder test@example.net",
         "contact": "контакт@пример.рф",
     }
     assert redact_json(row) == {
-        "note": "version 3.8.2.1; host [IP]",
+        "note": "version 10.8.2.1; host [IP]",
         "ip_address": "version [IP]",
         "email": "placeholder [EMAIL]",
         "contact": "[EMAIL]",
@@ -110,15 +141,15 @@ def test_card_does_not_span_line_boundary(separator):
 def test_nested_context_keeps_structured_pii_fields_protected():
     row = {
         "event": {
-            "Note": "version 3.8.2.1; host 192.168.10.5",
+            "Note": "version 10.8.2.1; host 192.168.10.5",
             "message": "placeholder test@example.net",
-            "ip_address": "version 4.12.3.8",
+            "ip_address": "version 10.12.3.8",
             "email": "placeholder test@example.net",
         }
     }
     assert redact_json(row) == {
         "event": {
-            "Note": "version 3.8.2.1; host [IP]",
+            "Note": "version 10.8.2.1; host [IP]",
             "message": "placeholder test@example.net",
             "ip_address": "version [IP]",
             "email": "placeholder [EMAIL]",

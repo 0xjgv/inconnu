@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import unicodedata
 
 from phonenumbers import (
     NumberParseException,
@@ -28,11 +29,20 @@ from ._keys import (
 )
 from .credentials import url_password_candidates
 
+_PUNYCODE_TLD = r"[Xx][Nn]--[A-Za-z0-9-]{0,58}[A-Za-z0-9]"
 EMAIL = re.compile(
-    r"(?<![\w.%+/-])[\w.%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}\b"
+    r"(?<![\w.%+/-])[\w.%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
+    rf"(?:{_PUNYCODE_TLD}|[A-Za-z]{{2,24}})\b"
 )
+# Vowel signs and accents that \w leaves out, from combining diacritics through Khmer.
+_MARKS = "".join(
+    c for c in map(chr, range(0x300, 0x1800)) if unicodedata.category(c) in ("Mn", "Mc")
+)
+# Unspaced scripts run straight into an address, so only ASCII characters bound it.
 _EMAIL_UNICODE = re.compile(
-    r"(?<![\w.%+/-])[\w.%+-]{1,64}@(?:[^\W_](?:(?:[^\W_]|-){0,61}[^\W_])?\.)+[^\W\d_]{2,24}\b"
+    rf"(?<![A-Za-z0-9_.%+/-])[\w.%+{_MARKS}-]{{1,64}}@"
+    rf"(?:[^\W_](?:(?:[^\W_]|[{_MARKS}-]){{0,61}}(?:[^\W_]|[{_MARKS}]))?\.)+"
+    rf"(?:{_PUNYCODE_TLD}|[A-Za-z]{{2,24}}|(?:[^\W\d_]|[{_MARKS}]){{2,24}})(?![A-Za-z0-9_])"
 )
 # A plus or 00 prefix, then digit groups split by one separator each; contiguous runs only after a prefix.
 PHONE = re.compile(
@@ -112,7 +122,7 @@ NATIONAL_REGIONS = (
 )
 _LUHN_DOUBLE = (0, 2, 4, 6, 8, 1, 3, 5, 7, 9)
 _EMAIL_DOMAIN_CHARS = re.compile(r"[A-Za-z0-9.-]*")
-_EMAIL_UNICODE_DOMAIN_CHARS = re.compile(r"[\w.-]*")
+_EMAIL_UNICODE_DOMAIN_CHARS = re.compile(rf"[\w.{_MARKS}-]*")
 _VERSION_BEFORE = re.compile(r"(?i)\b(?:version|semver)[ \t:=]+v?$")
 _DOC_BEFORE = re.compile(
     r"(?i)\b(?:example|placeholder|documentation|sample)[ \t:=\x22\x27\x60]+$"
@@ -346,7 +356,10 @@ def _collect(
                 s, e = m.start(), m.end()
                 covered.append((s, e))
                 if free_text and (
-                    _VERSION_BEFORE.search(text, max(0, s - 24), s)
+                    (
+                        _VERSION_BEFORE.search(text, max(0, s - 24), s)
+                        and not ipaddress.IPv4Address(m.group()).is_global
+                    )
                     or (
                         m.group().startswith(_RFC5737_IPV4_PREFIXES)
                         and _has_doc_context(text, s, e)
