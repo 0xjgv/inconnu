@@ -13,8 +13,7 @@ Added
 - Internationalized email addresses, in Unicode (`mail@пример.рф`, `mail@उदाहरण.भारत`) and punycode
   (`mail@example.xn--p1ai`), and addresses written inside unspaced scripts such as Chinese or Thai.
 - Card numbers grouped with Unicode horizontal spaces.
-- AWS and GitHub credentials next to underscores, live Stripe keys embedded after an underscore, and AWS, GitHub,
-  Stripe, Google API and npm credentials split across 2-6 quoted literals joined with `+` on one line.
+- AWS and GitHub credentials next to underscores, and live Stripe keys embedded after an underscore.
 - DigitalOcean, HashiCorp Vault and Telegram bot tokens, and the password in `curl -u user:password`.
 - Any value under an explicit AWS access key ID name, such as `AWS_ACCESS_KEY_ID=`, that is not a recognized
   placeholder or code reference.

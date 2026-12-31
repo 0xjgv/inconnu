@@ -242,18 +242,6 @@ _TOKEN_RULES = tuple(
 
 _EMBEDDED_STRIPE = re.compile(r"(?<=_)[sr]k_live_[A-Za-z0-9_-]{20,}")
 _STRIPE_SEGMENT = re.compile(r"[A-Za-z0-9]{10,}")
-_LITERAL_PART = r"""(?:"[A-Za-z0-9_-]{1,128}"|'[A-Za-z0-9_-]{1,128}')"""
-_LITERAL = re.compile(_LITERAL_PART)
-_OVERLAPPING_LITERAL_WINDOWS = re.compile(
-    rf"""(?<![\w\\'"])(?=(?P<window>{_LITERAL_PART}(?:[ \t]{{0,8}}\+[ \t]{{0,8}}{_LITERAL_PART}){{1,5}}))"""
-)
-_CONCAT_PROVIDER_RULES = tuple(
-    item
-    for item in _TOKEN_RULES
-    if item[0]
-    in {"aws-access-key", "github-token", "stripe-key", "google-api-key", "npm-token"}
-)
-
 
 # Keyword-first anchor on lowercased text; CI fallback handles length-expanding Unicode such as 'İ'.
 _KW_ASSIGN = re.compile(
@@ -580,12 +568,7 @@ def _password_span(text: str, start: int, end: int) -> tuple[int, int] | None:
 
 
 def _plausible_stripe(value: str) -> bool:
-    prefix = next(
-        (p for p in ("sk_live_", "rk_live_", "whsec_") if value.startswith(p)), ""
-    )
-    if not prefix or len(value) - len(prefix) < 20:
-        return False
-    for m in _STRIPE_SEGMENT.finditer(value, len(prefix)):
+    for m in _STRIPE_SEGMENT.finditer(value, len("sk_live_")):
         segment = m.group()
         if sum(a.isdigit() != b.isdigit() for a, b in zip(segment, segment[1:])) >= 3:
             return True
@@ -597,36 +580,6 @@ def _plausible_stripe(value: str) -> bool:
         ):
             return True
     return False
-
-
-def _literal_credential(value: str) -> tuple[str, float] | None:
-    for kind, pattern, conf, _, _ in _CONCAT_PROVIDER_RULES:
-        if (
-            kind == "stripe-key"
-            and value.startswith(("sk_live_", "rk_live_", "whsec_"))
-            and not _plausible_stripe(value)
-        ):
-            continue
-        if pattern.fullmatch(value):
-            return kind, conf
-    return None
-
-
-def _collect_literal_credentials(text: str, out: list[tuple]) -> None:
-    redacted_until = 0
-    for m in _OVERLAPPING_LITERAL_WINDOWS.finditer(text):
-        start, stop = m.span("window")
-        if start < redacted_until:
-            continue
-        parts = list(_LITERAL.finditer(text, start, stop))
-        values = [part.group()[1:-1] for part in parts]
-        for end in range(len(parts), 1, -1):
-            match = _literal_credential("".join(values[:end]))
-            if match is not None:
-                kind, conf = match
-                redacted_until = parts[end - 1].end()
-                out.append((start, redacted_until, f"SECRET:{kind}", conf, "rule"))
-                break
 
 
 def _collect(
@@ -669,8 +622,6 @@ def _collect(
             for m in _EMBEDDED_STRIPE.finditer(text):
                 if _plausible_stripe(m.group()):
                     out.append((m.start(), m.end(), "SECRET:stripe-key", 0.9, "rule"))
-    if "+" in text and ('"' in text or "'" in text):
-        _collect_literal_credentials(text, out)
 
     if "-----" in text and "private key" in lower:
         for start, end in _private_keys(text):
