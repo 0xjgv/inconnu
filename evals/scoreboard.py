@@ -38,6 +38,7 @@ EVALUATOR = (
     "evals/frozen_eval.py",
     "evals/run.py",
     "evals/scoreboard.py",
+    "uv.lock",  # it pins phonenumberslite, which changes predictions and timings
 )
 BOARD = ROOT / "evals/SCOREBOARD.md"
 GIT = shutil.which("git") or "git"
