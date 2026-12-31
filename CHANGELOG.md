@@ -33,6 +33,8 @@ Fixed
   straight from a database driver such as `sqlite3`.
 - Passwords containing `(`, `[` or a leading `$`, URL passwords that start with a digit and contain `/`, and passwords
   in comma-joined URLs no longer leak. SendGrid keys ending in `-` are redacted whole.
+- Terraform references (`password = var.db_password`) and Helm templates (`password: {{ .Values.password }}`) under a
+  secret name stay visible.
 - Names followed by interface words such as "Settings" are redacted, and company names with a legal suffix after a
   mention or title are not.
 - SSNs written in non-ASCII digits are validated like ASCII ones.

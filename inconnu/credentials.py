@@ -270,7 +270,9 @@ _KV_VALUE = re.compile(
     r"\s*(?:\"(?P<dq>(?:[^\"\\\n]|\\.?)*)(?:\"|(?=\n|\Z))"
     r"|'(?P<sq>(?:[^'\\\n]|\\.?)*)(?:'|(?=\n|\Z))"
     r"|\x60(?P<bq>[^\x60\n]*)(?:\x60|(?=\n|\Z))"
-    r"|(?P<bare>(?:[^\s\"'\x60,;)}\]<>]|[,;)}\]](?=[^\s\"'\x60,;)}\]]))+))"
+    # An unquoted {{ template }} can contain spaces and quotes.
+    r"|(?P<bare>\{\{[^{}\r\n]*\}\}(?=[,;)}\]]*(?:[\s\"'\x60<>]|\Z))"
+    r"|(?:[^\s\"'\x60,;)}\]<>]|[,;)}\]](?=[^\s\"'\x60,;)}\]]))+))"
 )
 # An unquoted labeled passphrase on its own line can contain spaces.
 PASSPHRASE_LINE = re.compile(
@@ -298,8 +300,13 @@ CODE_CALL = re.compile(
     rf"|\$\([A-Za-z_][\w.-]*(?:[ \t]+[^)\r\n]*)?\))"
     r"(?=$|[\s\"'\x60,;)}\]<>])"
 )
+_TF_INDEX = r"(?:\[(?:\d+|\*|each\.(?:key|value)|count\.index)\])?"
 CODE_VALUE = re.compile(
     r":$|^(?:os|process|self|this|config|settings|env|request|req|ctx|params|args|kwargs|cls)\."
+    # Terraform: var.db_password, module.db[0].password, aws_secretsmanager_secret_version.db.secret_string
+    rf"|^(?:var|local|module\.[A-Za-z_][\w-]*{_TF_INDEX}"
+    r"|(?:data\.[a-z0-9]+|aws|azurerm|google|kubernetes|random|tls|vault)_[a-z0-9_]+"
+    rf"\.[A-Za-z_][\w-]*{_TF_INDEX})(?:\.[A-Za-z_][\w-]*{_TF_INDEX})+$"
 )
 _ALPHA_UNDER = re.compile(r"[A-Za-z_]+")
 

@@ -350,3 +350,58 @@ def test_explicit_aws_access_key_id_in_nested_json():
         "credentials": {"awsAccessKeyId": "[SECRET:generic]"},
         "access_key_id": "public-record-1234",
     }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password = var.db_password",
+        "password   = local.db_password",
+        "password = module.db[0].password",
+        "password = module.db[each.key].password",
+        "password = var.db[count.index].password",
+        "secret_key = data.vault_secret.app.value",
+        "secret = aws_secretsmanager_secret_version.prod_db.secret_string",
+        "password = random_password.db[0].result",
+    ],
+)
+def test_terraform_references_stay_visible(text):
+    assert redact(text) == (text, [])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password: {{ .Values.database.password }}",
+        "password: {{- .Values.database.password }}",
+        "password: {{.Values.database.password | quote }}",
+        "password: {{-.Values.database.password | quote }}",
+        "password: {{$db.password | quote }}",
+        "password: {{.Values.database.password | quote}}",
+        'password: {{include "app.password" .}}',
+    ],
+)
+def test_helm_template_with_spaces_stays_visible(text):
+    assert redact(text) == (text, [])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("password = var.x9!Kq2", "password = [SECRET:generic]"),
+        ("password = data.SecretPass99", "password = [SECRET:generic]"),
+        ("password = module.SecretPass99", "password = [SECRET:generic]"),
+        ("password = var.a[s3cr3t!@#].b", "password = [SECRET:generic]"),
+        ("password = data.9f3kQ", "password = [SECRET:generic]"),
+        ("password = random_password.db", "password = [SECRET:generic]"),
+        ("password = correct_horse.battery.staple", "password = [SECRET:generic]"),
+        ("password=var.db_password", "password=[SECRET:generic]"),
+        ('password = "var.db_password"', 'password = "[SECRET:generic]"'),
+        ("password: {{hunter2!", "password: [SECRET:generic]"),
+        ("password: {{.Winter2026", "password: [SECRET:generic]"),
+        ('password = "{{$Thorn92"', 'password = "[SECRET:generic]"'),
+        ("Cookie: session={{.RedFox82", "Cookie: session=[SECRET:cookie]"),
+    ],
+)
+def test_values_that_only_resemble_references_are_redacted(text, expected):
+    assert redact(text)[0] == expected
