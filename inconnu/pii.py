@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import unicodedata
 
 from phonenumbers import (
     NumberParseException,
@@ -28,11 +29,26 @@ from ._keys import (
 )
 from .credentials import url_password_candidates
 
+_PUNYCODE_TLD = r"[Xx][Nn]--[A-Za-z0-9-]{0,58}[A-Za-z0-9]"
 EMAIL = re.compile(
-    r"(?<![\w.%+/-])[\w.%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}\b"
+    r"(?<![\w.%+/-])[\w.%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
+    rf"(?:{_PUNYCODE_TLD}|[A-Za-z]{{2,24}})\b"
 )
+# Vowel signs and accents that \w leaves out. The planes past U+FFFF would add 60 ms to import.
+_MARKS = "".join(
+    c
+    for c in map(chr, range(0x300, 0x10000))
+    if unicodedata.category(c) in ("Mn", "Mc")
+)
+# Unspaced scripts run straight into an address, so only ASCII characters bound it.
+# Latin, Greek and Cyrillic are spaced, so a TLD mixing their letters is read whole.
 _EMAIL_UNICODE = re.compile(
-    r"(?<![\w.%+/-])[\w.%+-]{1,64}@(?:[^\W_](?:(?:[^\W_]|-){0,61}[^\W_])?\.)+[^\W\d_]{2,24}\b"
+    rf"(?<![A-Za-z0-9_.%+/-])[\w.%+{_MARKS}-]{{1,64}}@"
+    rf"(?:[^\W_](?:(?:[^\W_]|[{_MARKS}-]){{0,61}}(?:[^\W_]|[{_MARKS}]))?\.)+"
+    rf"(?:[A-Za-z\u00c0-\u02af\u0370-\u052f\u1e00-\u1eff]{{2,24}}(?![\w{_MARKS}-]|[\w.%+-]{{0,64}}@)"
+    rf"|(?:{_PUNYCODE_TLD}|[A-Za-z]{{2,24}})(?![A-Za-z0-9_\u00c0-\u02af\u1e00-\u1eff{_MARKS}])"
+    rf"|(?:[^\W\d_A-Za-z]|[{_MARKS}]){{2,24}}"
+    rf"|(?:[^\W\d_]|[{_MARKS}]){{2,24}}(?![A-Za-z0-9_]))"
 )
 # A plus or 00 prefix, then digit groups split by one separator each; contiguous runs only after a prefix.
 PHONE = re.compile(
@@ -112,8 +128,7 @@ NATIONAL_REGIONS = (
 )
 _LUHN_DOUBLE = (0, 2, 4, 6, 8, 1, 3, 5, 7, 9)
 _EMAIL_DOMAIN_CHARS = re.compile(r"[A-Za-z0-9.-]*")
-_EMAIL_UNICODE_DOMAIN_CHARS = re.compile(r"[\w.-]*")
-_VERSION_BEFORE = re.compile(r"(?i)\b(?:version|semver)[ \t:=]+v?$")
+_EMAIL_UNICODE_DOMAIN_CHARS = re.compile(rf"[\w.{_MARKS}-]*")
 _DOC_BEFORE = re.compile(
     r"(?i)\b(?:example|placeholder|documentation|sample)[ \t:=\x22\x27\x60]+$"
 )
@@ -345,12 +360,10 @@ def _collect(
             if conf:
                 s, e = m.start(), m.end()
                 covered.append((s, e))
-                if free_text and (
-                    _VERSION_BEFORE.search(text, max(0, s - 24), s)
-                    or (
-                        m.group().startswith(_RFC5737_IPV4_PREFIXES)
-                        and _has_doc_context(text, s, e)
-                    )
+                if (
+                    free_text
+                    and m.group().startswith(_RFC5737_IPV4_PREFIXES)
+                    and _has_doc_context(text, s, e)
                 ):
                     continue
                 out.append((s, e, "IP", conf, "ipaddress"))

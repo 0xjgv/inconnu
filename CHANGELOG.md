@@ -9,9 +9,33 @@ Removed (breaking)
   stored under reference-like keys such as `order_ref` it cleared 8 (7 cards, 1 token), so a model reading a masked
   description cannot judge that a value is safe to leave.
 
+Added
+- Internationalized email addresses, in Unicode (`mail@пример.рф`, `mail@उदाहरण.भारत`) and punycode
+  (`mail@example.xn--p1ai`), and addresses written inside unspaced scripts such as Chinese or Thai.
+- Card numbers grouped with Unicode horizontal spaces.
+- AWS and GitHub credentials next to underscores, live Stripe keys embedded after an underscore, and AWS, GitHub,
+  Stripe, Google API and npm credentials split across 2-6 quoted literals joined with `+` on one line.
+- Any value under an explicit AWS access key ID name, such as `AWS_ACCESS_KEY_ID=`, that is not a recognized
+  placeholder or code reference.
+- 7-15 digit values under phone columns, bare 19-digit Visa numbers outside non-card ID keys, and more name forms:
+  `Mc`/`De` surnames, international titles, post-nominals and Dutch particles.
+
+Changed
+- In free text, `example.com`, `example.net` and `example.org` emails and RFC 5737 addresses stay visible next to words
+  such as "example" or "documentation".
+- Card numbers must match their issuer's length, except under card columns.
+- `redact_json()` classifies nested keys with their parent key, and Markdown table headers follow the same key rules,
+  so headers such as `SSN`, `Card Number` and `**phoneNumber**` redact their columns.
+
 Fixed
 - `redact_json()` redacts tuples and returns them as lists. It used to return them unredacted, which exposed rows passed
   straight from a database driver such as `sqlite3`.
+- Passwords containing `(`, `[` or a leading `$`, URL passwords that start with a digit and contain `/`, and passwords
+  in comma-joined URLs no longer leak. SendGrid keys ending in `-` are redacted whole.
+- Names followed by interface words such as "Settings" are redacted, and company names with a legal suffix after a
+  mention or title are not.
+- SSNs written in non-ASCII digits are validated like ASCII ones.
+- Phone numbers are no longer kept in a process-wide cache.
 
 ## 0.2.0 (2026-11-19)
 

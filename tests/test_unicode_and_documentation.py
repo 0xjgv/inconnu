@@ -21,7 +21,19 @@ def test_invalid_unicode_grouped_card_remains_visible():
 
 @pytest.mark.parametrize("prefix", ["contact: ", "context " * 35])
 @pytest.mark.parametrize(
-    "address", ["kontakt@bücher.de", "аlice@exаmple.org", "mail@пример.рф"]
+    "address",
+    [
+        "kontakt@bücher.de",
+        "аlice@exаmple.org",
+        "mail@пример.рф",
+        "mail@xn--e1afmkfd.xn--p1ai",
+        "mail@उदाहरण.भारत",
+        "उपयोगकर्ता@उदाहरण.भारत",
+        "mail@ఉదాహరణ.భారత్",
+        "mail@ตัวอย่าง.ไทย",
+        "kontakt@bu\u0308cher.de",
+        "か\u3099@example.com",
+    ],
 )
 def test_unicode_domain_email_redacts_original_span(prefix, address):
     out, findings = redact(prefix + address + " now")
@@ -31,15 +43,43 @@ def test_unicode_domain_email_redacts_original_span(prefix, address):
     ]
 
 
-@pytest.mark.parametrize("text", ["compiler version 4.12.3.8", "semver: 2.8.1.7"])
-def test_explicit_version_context_stays_visible(text):
-    assert redact(text) == (text, [])
+def test_ascii_text_with_punycode_tld_redacts_whole_address():
+    assert redact("mail user@example.xn--p1ai now")[0] == "mail [EMAIL] now"
 
 
-def test_version_context_does_not_exempt_another_address():
-    assert redact("version 3.8.2.1; host 192.168.10.5")[0] == (
-        "version 3.8.2.1; host [IP]"
-    )
+@pytest.mark.parametrize("filler", ["谢" * 80, "ปัญหามี" * 12])
+def test_email_inside_unspaced_script_is_redacted_whole(filler):
+    text = f"{filler}user@example.com{filler}"
+    ((start, end),) = [(f["start"], f["end"]) for f in redact(text)[1]]
+    assert start <= len(filler)
+    assert end == len(filler) + len("user@example.com")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("联系alice@example.com和bob@example.com谢谢", "[EMAIL]和[EMAIL]谢谢"),
+        ("mail@उदाहरण.भारतuser@example.com", "[EMAIL][EMAIL]"),
+        ("mail@example.оrg now", "[EMAIL] now"),
+        ("é mail@example.xn--p1ai now", "é [EMAIL] now"),
+        ("mail@example.co\u043c now", "[EMAIL] now"),
+        ("mail@example.äöland now", "[EMAIL] now"),
+        ("mail@example.\u043e\u0440g, now", "[EMAIL], now"),
+        ("mail@пример.рфuser@example.com", "[EMAIL][EMAIL]"),
+        ("mail@example.vermögensberater now", "[EMAIL] now"),
+        ("mail@example.việt now", "[EMAIL] now"),
+        ("mail@example.vi\u1dc4et now", "[EMAIL] now"),
+        ("mail@example.vermo\u0308gensberater now", "[EMAIL] now"),
+    ],
+)
+def test_run_together_and_mixed_script_addresses_are_redacted(text, expected):
+    assert redact(text)[0] == expected
+
+
+@pytest.mark.parametrize("address", ["81.2.69.142", "4.12.3.8", "192.168.10.5"])
+@pytest.mark.parametrize("label", ["Client version: ", "semver "])
+def test_address_after_version_label_is_redacted(label, address):
+    assert redact(label + address)[0] == f"{label}[IP]"
 
 
 @pytest.mark.parametrize(
@@ -66,7 +106,6 @@ def test_reserved_documentation_value_with_explicit_context_stays_visible(text):
             "documentation example [IP]",
         ),
         ("placeholder test@example.net", "email", "placeholder [EMAIL]"),
-        ("version 4.12.3.8", "ip_address", "version [IP]"),
     ],
 )
 def test_context_exemptions_do_not_override_sensitive_fields(text, key, expected):
@@ -75,14 +114,14 @@ def test_context_exemptions_do_not_override_sensitive_fields(text, key, expected
 
 def test_free_text_context_keeps_structured_pii_fields_protected():
     row = {
-        "note": "version 3.8.2.1; host 192.168.10.5",
-        "ip_address": "version 4.12.3.8",
+        "note": "documentation example 192.0.2.91; host 192.168.10.5",
+        "ip_address": "documentation example 192.0.2.91",
         "email": "placeholder test@example.net",
         "contact": "контакт@пример.рф",
     }
     assert redact_json(row) == {
-        "note": "version 3.8.2.1; host [IP]",
-        "ip_address": "version [IP]",
+        "note": "documentation example 192.0.2.91; host [IP]",
+        "ip_address": "documentation example [IP]",
         "email": "placeholder [EMAIL]",
         "contact": "[EMAIL]",
     }
@@ -110,17 +149,17 @@ def test_card_does_not_span_line_boundary(separator):
 def test_nested_context_keeps_structured_pii_fields_protected():
     row = {
         "event": {
-            "Note": "version 3.8.2.1; host 192.168.10.5",
+            "Note": "documentation example 192.0.2.91; host 192.168.10.5",
             "message": "placeholder test@example.net",
-            "ip_address": "version 4.12.3.8",
+            "ip_address": "documentation example 192.0.2.91",
             "email": "placeholder test@example.net",
         }
     }
     assert redact_json(row) == {
         "event": {
-            "Note": "version 3.8.2.1; host [IP]",
+            "Note": "documentation example 192.0.2.91; host [IP]",
             "message": "placeholder test@example.net",
-            "ip_address": "version [IP]",
+            "ip_address": "documentation example [IP]",
             "email": "placeholder [EMAIL]",
         }
     }
