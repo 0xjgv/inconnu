@@ -21,12 +21,11 @@ Added
   `Mc`/`De` surnames, international titles, post-nominals and Dutch particles.
 
 Changed
-- In free text, an IPv4-shaped value labeled `version` or `semver` stays visible when it is not a public address.
-  RFC 2606 example emails and RFC 5737 addresses stay visible next to words such as "example" or "documentation".
+- In free text, `example.com`, `example.net` and `example.org` emails and RFC 5737 addresses stay visible next to words
+  such as "example" or "documentation".
 - Card numbers must match their issuer's length, except under card columns.
 - `redact_json()` classifies nested keys with their parent key, and Markdown table headers follow the same key rules,
   so headers such as `SSN`, `Card Number` and `**phoneNumber**` redact their columns.
-- Detection is faster.
 
 Fixed
 - `redact_json()` redacts tuples and returns them as lists. It used to return them unredacted, which exposed rows passed

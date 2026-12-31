@@ -42,7 +42,9 @@ _MARKS = "".join(
 _EMAIL_UNICODE = re.compile(
     rf"(?<![A-Za-z0-9_.%+/-])[\w.%+{_MARKS}-]{{1,64}}@"
     rf"(?:[^\W_](?:(?:[^\W_]|[{_MARKS}-]){{0,61}}(?:[^\W_]|[{_MARKS}]))?\.)+"
-    rf"(?:{_PUNYCODE_TLD}|[A-Za-z]{{2,24}}|(?:[^\W\d_]|[{_MARKS}]){{2,24}})(?![A-Za-z0-9_])"
+    rf"(?:(?:{_PUNYCODE_TLD}|[A-Za-z]{{2,24}})(?![A-Za-z0-9_])"
+    rf"|(?:[^\W\d_A-Za-z]|[{_MARKS}]){{2,24}}"
+    rf"|(?:[^\W\d_]|[{_MARKS}]){{2,24}}(?![A-Za-z0-9_]))"
 )
 # A plus or 00 prefix, then digit groups split by one separator each; contiguous runs only after a prefix.
 PHONE = re.compile(
@@ -123,7 +125,6 @@ NATIONAL_REGIONS = (
 _LUHN_DOUBLE = (0, 2, 4, 6, 8, 1, 3, 5, 7, 9)
 _EMAIL_DOMAIN_CHARS = re.compile(r"[A-Za-z0-9.-]*")
 _EMAIL_UNICODE_DOMAIN_CHARS = re.compile(rf"[\w.{_MARKS}-]*")
-_VERSION_BEFORE = re.compile(r"(?i)\b(?:version|semver)[ \t:=]+v?$")
 _DOC_BEFORE = re.compile(
     r"(?i)\b(?:example|placeholder|documentation|sample)[ \t:=\x22\x27\x60]+$"
 )
@@ -355,15 +356,10 @@ def _collect(
             if conf:
                 s, e = m.start(), m.end()
                 covered.append((s, e))
-                if free_text and (
-                    (
-                        _VERSION_BEFORE.search(text, max(0, s - 24), s)
-                        and not ipaddress.IPv4Address(m.group()).is_global
-                    )
-                    or (
-                        m.group().startswith(_RFC5737_IPV4_PREFIXES)
-                        and _has_doc_context(text, s, e)
-                    )
+                if (
+                    free_text
+                    and m.group().startswith(_RFC5737_IPV4_PREFIXES)
+                    and _has_doc_context(text, s, e)
                 ):
                     continue
                 out.append((s, e, "IP", conf, "ipaddress"))

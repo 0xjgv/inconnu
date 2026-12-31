@@ -528,6 +528,39 @@ class HardGen:
             ]
             self.add(cat, self.r.choice(cases))
 
+    def unicode_emails(self, n: int) -> None:
+        cat = "pos:hard:unicode-emails"
+        domains = [
+            "bücher.de",
+            "bu\u0308cher.de",
+            "пример.рф",
+            "उदाहरण.भारत",
+            "ตัวอย่าง.ไทย",
+            "xn--e1afmkfd.xn--p1ai",
+        ]
+        for i in range(n):
+            email = f"{self.en.first_name().lower()}@{domains[i % len(domains)]}"
+            tmpl = self.r.choice(["Reply to {v} today", "联系：{v}。", "<{v}>"])
+            self.add_sub(cat, tmpl, email, "EMAIL")
+
+    def unicode_spaced_cards(self, n: int) -> None:
+        cat = "pos:hard:unicode-spaced-cards"
+        for _ in range(n):
+            pan = _luhn_complete("4", 16, self.r)
+            sep = self.r.choice("\u00a0\u2009\u202f\u2003")
+            card = sep.join(pan[i : i + 4] for i in range(0, 16, 4))
+            self.add_sub(cat, "charge: {v} today", card, "CARD")
+
+    def labeled_values(self, n: int) -> None:
+        cat = "pos:hard:labeled-values"
+        for i in range(n):
+            if i % 2:
+                ip = ".".join(str(self.r.randint(1, 126)) for _ in range(4))
+                self.add_sub(cat, "Client version: {v} connected", ip, "IP")
+            else:
+                tok = self.s(B62, 16)
+                self.add_sub(cat, "AWS_ACCESS_KEY_ID={v}", tok, "SECRET", "generic")
+
 
 def build(seed: int = 1, per_category: int = 60) -> list[dict]:
     g = HardGen(seed)
@@ -549,6 +582,9 @@ def build(seed: int = 1, per_category: int = 60) -> list[dict]:
     g.company_legal_names(per_category)
     g.code_expressions(per_category)
     g.git_and_lockfiles(per_category)
+    g.unicode_emails(per_category)
+    g.unicode_spaced_cards(per_category)
+    g.labeled_values(per_category)
     return g.records
 
 

@@ -11,10 +11,10 @@ def test_hard_cases_is_deterministic_and_well_formed():
     a = hard_cases.build(seed=1, per_category=10)
     b = hard_cases.build(seed=1, per_category=10)
     assert a == b
-    assert len(a) == 180
+    assert len(a) == 210
     pos_cats = {r["category"] for r in a if r["category"].startswith("pos:")}
     neg_cats = {r["category"] for r in a if r["category"].startswith("neg:")}
-    assert len(pos_cats) == 10
+    assert len(pos_cats) == 13
     assert len(neg_cats) == 8
     for row in a:
         text = row["text"]
@@ -33,4 +33,4 @@ def test_hard_cases_evaluate_runs_cleanly():
     assert report["rows"] == len(records)
     assert 0.0 <= report["score"] <= 100.0
     assert report["negatives"] == 40
-    assert len(report["categories"]) == 18
+    assert len(report["categories"]) == 21
