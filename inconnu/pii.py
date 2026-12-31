@@ -34,15 +34,17 @@ EMAIL = re.compile(
     r"(?<![\w.%+/-])[\w.%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
     rf"(?:{_PUNYCODE_TLD}|[A-Za-z]{{2,24}})\b"
 )
-# Vowel signs and accents that \w leaves out, from combining diacritics through Khmer.
+# Vowel signs and accents that \w leaves out. The planes past U+FFFF would add 60 ms to import.
 _MARKS = "".join(
-    c for c in map(chr, range(0x300, 0x1800)) if unicodedata.category(c) in ("Mn", "Mc")
+    c
+    for c in map(chr, range(0x300, 0x10000))
+    if unicodedata.category(c) in ("Mn", "Mc")
 )
 # Unspaced scripts run straight into an address, so only ASCII characters bound it.
 _EMAIL_UNICODE = re.compile(
     rf"(?<![A-Za-z0-9_.%+/-])[\w.%+{_MARKS}-]{{1,64}}@"
     rf"(?:[^\W_](?:(?:[^\W_]|[{_MARKS}-]){{0,61}}(?:[^\W_]|[{_MARKS}]))?\.)+"
-    rf"(?:(?:{_PUNYCODE_TLD}|[A-Za-z]{{2,24}})(?![A-Za-z0-9_])"
+    rf"(?:(?:{_PUNYCODE_TLD}|[A-Za-z]{{2,24}})(?![A-Za-z0-9_\u00c0-\u036f])"
     rf"|(?:[^\W\d_A-Za-z]|[{_MARKS}]){{2,24}}"
     rf"|(?:[^\W\d_]|[{_MARKS}]){{2,24}}(?![A-Za-z0-9_]))"
 )

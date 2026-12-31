@@ -145,9 +145,11 @@ Details that are easy to miss:
 - **Code under a secret name:** calls, subscripts and `$VARS` stay visible. So do references that start with a known
   prefix such as `settings.` or `process.`, when the assignment has spaces around `=`
   (`password = settings.DB_PASSWORD`). Other dotted references are redacted.
-- **AWS access key IDs:** any value under an explicit name such as `AWS_ACCESS_KEY_ID=` is redacted, whatever its format.
+- **AWS access key IDs:** a value under an explicit name such as `AWS_ACCESS_KEY_ID=` is redacted whatever its format,
+  unless it is a placeholder or a code reference.
 - **Split credentials:** AWS, GitHub, Stripe, Google API and npm credentials split across 2-6 quoted literals joined
-  with `+` on one line are redacted. Longer, multi-line or computed expressions are not.
+  with `+` on one line are redacted; Stripe live and webhook keys must also look random. Longer, multi-line or
+  computed expressions are not.
 
 ## Evals
 
