@@ -26,7 +26,9 @@ def test_provider_token_in_prose_is_redacted_whole(token, kind):
 
 
 def test_telegram_token_in_api_url_is_redacted():
-    assert TELEGRAM not in redact(f"https://api.telegram.org/bot{TELEGRAM}/getMe")[0]
+    assert redact(f"https://api.telegram.org/bot{TELEGRAM}/getMe")[0] == (
+        "https://api.telegram.org/bot[SECRET:telegram-bot-token]"
+    )
 
 
 @pytest.mark.parametrize(
@@ -53,6 +55,34 @@ def test_provider_prefix_without_a_token_stays_visible(text):
         ("curl --user=admin:hunter2 x", "curl --user=admin:[SECRET:basic-auth] x"),
         ("curl -U px:hunter2 x", "curl -U px:[SECRET:basic-auth] x"),
         (
+            "curl --proxy-user px:hunter2 x",
+            "curl --proxy-user px:[SECRET:basic-auth] x",
+        ),
+        (
+            "curl -u a:hunter2 -U p:otherpass x",
+            "curl -u a:[SECRET:basic-auth] -U p:[SECRET:basic-auth] x",
+        ),
+        ("curl -u a:hunter2; echo done", "curl -u a:[SECRET:basic-auth]; echo done"),
+        ("curl -u a:hunter2&& echo", "curl -u a:[SECRET:basic-auth]&& echo"),
+        ("curl -u a:hunter2|jq .", "curl -u a:[SECRET:basic-auth]|jq ."),
+        ("curl -u \\\n  a:hunter2 x", "curl -u \\\n  a:[SECRET:basic-auth] x"),
+        ("curl -u a:'two words' x", "curl -u a:'[SECRET:basic-auth]' x"),
+        ('curl -u "a:pa\\"ssword" x', 'curl -u "a:[SECRET:basic-auth]" x'),
+        ("curl -u a:pa'ss wo'rd x", "curl -u a:[SECRET:basic-auth] x"),
+        ('curl -u "a:hunter2', 'curl -u "a:[SECRET:basic-auth]'),
+        (
+            "curl https://a.io/?a=1&b=2 -u a:hunter2",
+            "curl https://a.io/?a=1&b=2 -u a:[SECRET:basic-auth]",
+        ),
+        (
+            f"curl -d '{'x' * 5000}' {'-v ' * 400}-u a:hunter2",
+            f"curl -d '{'x' * 5000}' {'-v ' * 400}-u a:[SECRET:basic-auth]",
+        ),
+        (
+            "curl isn't slow: curl -u a:hunter2 x. It isn't.",
+            "curl isn't slow: curl -u a:[SECRET:basic-auth] x. It isn't.",
+        ),
+        (
             'curl "https://a.io/?a=1&b=2" -u "admin:two words" x',
             'curl "https://a.io/?a=1&b=2" -u "admin:[SECRET:basic-auth]" x',
         ),
@@ -71,6 +101,8 @@ def test_curl_user_password_is_redacted(text, expected):
         'curl -u "$USER:$PASS" https://a.io',
         "curl -u admin:${PASS} https://a.io",
         'curl -u "admin:$(cat secret.txt)" https://a.io',
+        "curl -u admin:$(cat secret.txt) https://a.io",
+        "curl -u admin: https://a.io",
         "curl https://a.io | docker run -u 1000:1000 img",
         "curl https://a.io && docker run -u 1000:1000 img",
     ],
@@ -79,9 +111,20 @@ def test_curl_without_a_literal_password_stays_visible(text):
     assert redact(text) == (text, [])
 
 
-@pytest.mark.parametrize("unit", ["curl ", "curl -u a", 'curl "', "curl -u a:$("])
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "curl ",
+        "curl -u a",
+        'curl "',
+        "curl '",
+        'curl \\"',
+        "curl -u a:$(",
+        "curl -u a:b ",
+    ],
+)
 def test_repeated_curl_scans_in_bounded_time(unit):
-    text = unit * (16_000 // len(unit))
+    text = unit * (100_000 // len(unit))
     started = time.perf_counter()
     redact(text)
     assert time.perf_counter() - started < 0.5
