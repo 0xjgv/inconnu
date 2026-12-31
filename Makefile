@@ -43,10 +43,10 @@ eval-baseline: ## eval, plus inconnu 0.1.1 and spaCy en_core_web_sm predictions 
 	evals/.baseline-venv/bin/python evals/baseline.py dev test
 	uv run --group eval python evals/run.py
 
-score: ## Print dev cost, normalized score, gates and leaks per kind
+score: ## Print frozen-corpus cost, normalized score, gates and leaks per kind
 	$(SCORE_PYTHON) -m evals.scoreboard score
 
-scoreboard: ## Append a measured dev row (LABEL required, REASON for regressions)
+scoreboard: ## Append a measured row (LABEL required, REASON for regressions)
 	$(SCORE_PYTHON) -m evals.scoreboard append
 
 scoreboard-holdout: ## Check the current detector on a fresh seed of the dev templates
