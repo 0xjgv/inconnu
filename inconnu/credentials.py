@@ -67,14 +67,20 @@ RULES = [
     ),
     (
         "digitalocean-token",
-        r"\bdo[opr]_v1_[0-9a-f]{64}(?![0-9A-Za-z])",
+        r"(?<![^\W_])do[opr]_v1_[0-9a-f]{64}(?![0-9A-Za-z])",
         0.99,
         ("_v1_",),
     ),
-    ("vault-token", r"\bhv[bsr]\.[\w-]{20,}", 0.97, ("hvs.", "hvb.", "hvr.")),
+    (
+        "vault-token",
+        # A digit or capital tells a token from code such as hvs.get_secret_from_store.
+        r"(?<![A-Za-z0-9])hv[bsr]\.(?=[a-z_-]*[A-Z0-9])[A-Za-z0-9_-]{20,}",
+        0.97,
+        ("hvs.", "hvb.", "hvr."),
+    ),
     (
         "telegram-bot-token",
-        r"(?<![0-9])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![\w-])",
+        r"(?<![0-9])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])",
         0.97,
         (":aa",),
     ),
@@ -176,13 +182,14 @@ JWE = re.compile(
 )
 # One shell word: quoted strings, $(...), escapes and plain characters, in any mix. A quote that never closes is plain.
 # "&" separates commands only next to a space or another "&", so unquoted URLs with a query stay one word.
+# A ")" outside quotes ends the word: it closes the $(...) around the command.
 _SHELL_WORD = re.compile(
-    r"""(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\((?:[^()\r\n]|\([^()\r\n]*\))*\)|\\[^\r\n]"""
-    r"""|&(?![&\s])|[^\s\\\x60|;&<>])+""",
+    r"""(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\((?:[^()\r\n]|\([^()\r\n]*\))*\)|\\[^\r\n]|\\\r?\n(?=\S)"""
+    r"""|&(?![&\s])|[^\s\\\x60|;&<>)])+""",
     re.DOTALL,
 )
-_SHELL_GAP = re.compile(r"(?:[ \t]|\\\r?\n)*")
-_CURL = re.compile(r"\bcurl\b")
+_SHELL_GAP = re.compile(r"(?:[ \t<>]|\\\r?\n)*")  # "<" and ">" only redirect
+_CURL = re.compile(r"\bcurl(?:\.exe)?(?=[ \t]|\\\r?\n)")
 # Short flags that take no argument can share the dash with -u, as in -su.
 _CURL_USER_OPTION = re.compile(
     r"-[#0-9aBfgGiIjJklLMnNOpqRsSvZ]*[uU]|--(?:proxy-)?user(?:=|$)"
@@ -531,11 +538,17 @@ def _collect_rules(rules: tuple, text: str, lower: str, out: list[tuple]) -> Non
 def _curl_passwords(text: str):
     """(start, end) of each password in curl -u/-U/--user/--proxy-user USER:PASSWORD."""
     seen = set()  # words already read, so a text full of "curl" is still read once
+    read_to = 0
     for command in _CURL.finditer(text):
         pos = command.end()
+        # A curl inside a word already read, as in "$(curl ...)", gets a bounded second reading.
+        limit = len(text) if pos >= read_to else pos + 2048
         expects_user = False
-        while word := _SHELL_WORD.match(text, _SHELL_GAP.match(text, pos).end()):
+        while word := _SHELL_WORD.match(
+            text, _SHELL_GAP.match(text, pos, limit).end(), limit
+        ):
             start, pos = word.span()
+            read_to = max(read_to, pos)
             option = None if expects_user else _CURL_USER_OPTION.match(text, start, pos)
             if option or expects_user:
                 value = option.end() if option else start
@@ -663,7 +676,8 @@ def _collect(
     if "curl" in text and ":" in text:
         for start, end in _curl_passwords(text):
             value = text[start:end]
-            if not CODE_CALL.fullmatch(value) and value_confidence(value, quoted=True):
+            command_output = value.startswith("$(") and CODE_CALL.fullmatch(value)
+            if not command_output and value_confidence(value, quoted=True):
                 out.append((start, end, "SECRET:basic-auth", 0.9, "rule"))
 
     cookie_ranges = (
