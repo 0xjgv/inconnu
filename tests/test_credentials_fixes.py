@@ -350,3 +350,39 @@ def test_explicit_aws_access_key_id_in_nested_json():
         "credentials": {"awsAccessKeyId": "[SECRET:generic]"},
         "access_key_id": "public-record-1234",
     }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password = var.db_password",
+        "password   = local.db_password",
+        "password = module.db[0].password",
+        "secret_key = data.vault_secret.app.value",
+        "secret = aws_secretsmanager_secret_version.prod_db.secret_string",
+        "password = random_password.db[0].result",
+    ],
+)
+def test_terraform_references_stay_visible(text):
+    assert redact(text) == (text, [])
+
+
+@pytest.mark.parametrize("opening", ["{{", "{{-"])
+def test_helm_template_with_spaces_stays_visible(opening):
+    text = f"password: {opening} .Values.database.password }}}}"
+    assert redact(text) == (text, [])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password = var.x9!Kq2",
+        "password = data.9f3kQ",
+        "password = random_password.db",
+        "password = correct.horse.battery",
+        "password=var.db_password",
+        'password = "var.db_password"',
+    ],
+)
+def test_values_that_only_resemble_terraform_references_are_redacted(text):
+    assert "[SECRET:generic]" in redact(text)[0]

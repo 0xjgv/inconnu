@@ -270,7 +270,7 @@ BRACKET_PLACEHOLDER = re.compile(
 )
 PLACEHOLDER = re.compile(
     r"^(?:(?i:none|null|nil|undefined|true|false|str|string|int|bool|bytes|any|optional\[.*|secret|password|token|"
-    r"changeme|redacted|hidden|example|test|xxx+)|\*+|\.{3}|<[^>]*>|\$\{[^}]*\}?|\{\{.*\}\}|%\(?\w*\)?s|"
+    r"changeme|redacted|hidden|example|test|xxx+)|\*+|\.{3}|<[^>]*>|\$\{[^}]*\}?|\{\{.*\}\}|\{\{-?|%\(?\w*\)?s|"
     r"\$[A-Z][A-Z0-9_]*|\$[a-z][a-z_]*|)$"
 )
 _CODE_CALL_ATOM = (
@@ -287,6 +287,9 @@ CODE_CALL = re.compile(
 )
 CODE_VALUE = re.compile(
     r":$|^(?:os|process|self|this|config|settings|env|request|req|ctx|params|args|kwargs|cls)\."
+    # Terraform: var.db_password, module.db[0].password, aws_secretsmanager_secret_version.db.secret_string
+    r"|^(?:var|local|module|data|(?:aws|azurerm|google|kubernetes|random|tls|vault)_[a-z0-9_]+\.[\w-]+(?:\[[^\]]*\])?)"
+    r"(?:\.[A-Za-z_][\w-]*(?:\[[^\]]*\])?)+$"
 )
 _ALPHA_UNDER = re.compile(r"[A-Za-z_]+")
 
