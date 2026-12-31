@@ -25,6 +25,19 @@ def test_provider_token_in_prose_is_redacted_whole(token, kind):
     )
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("audit_dop_v1_" + HEX64, "audit_[SECRET:digitalocean-token]"),
+        ("audit_" + VAULT, "audit_[SECRET:vault-token]"),
+        (f"令牌{VAULT}谢谢", "令牌[SECRET:vault-token]谢谢"),
+        (f"令牌{TELEGRAM}谢谢", "令牌[SECRET:telegram-bot-token]谢谢"),
+    ],
+)
+def test_provider_token_next_to_other_text_is_redacted(text, expected):
+    assert redact(text)[0] == expected
+
+
 def test_telegram_token_in_api_url_is_redacted():
     assert redact(f"https://api.telegram.org/bot{TELEGRAM}/getMe")[0] == (
         "https://api.telegram.org/bot[SECRET:telegram-bot-token]"
@@ -36,6 +49,7 @@ def test_telegram_token_in_api_url_is_redacted():
     [
         "dop_v1_" + HEX64[:-1],
         "hvs.length",
+        "hvs.get_something_from_store()",
         "ratio 106873284:AA",
     ],
 )
@@ -87,6 +101,16 @@ def test_provider_prefix_without_a_token_stays_visible(text):
             'curl "https://a.io/?a=1&b=2" -u "admin:[SECRET:basic-auth]" x',
         ),
         ("curl x \\\n  -u 'a:hunter2'", "curl x \\\n  -u 'a:[SECRET:basic-auth]'"),
+        ("x=$(curl -u a:hunter2)", "x=$(curl -u a:[SECRET:basic-auth])"),
+        ('x="$(curl -u a:hunter2)"', 'x="$(curl -u a:[SECRET:basic-auth])"'),
+        ("curl -u a:hunter\\\n2 x", "curl -u a:[SECRET:basic-auth] x"),
+        (
+            "curl -s 2>/dev/null -u a:hunter2",
+            "curl -s 2>/dev/null -u a:[SECRET:basic-auth]",
+        ),
+        ("curl -u 'a:Blue(2026)' x", "curl -u 'a:[SECRET:basic-auth]' x"),
+        ("curl -u a:Blue[71] x", "curl -u a:[SECRET:basic-auth] x"),
+        ("curl.exe -u a:hunter2", "curl.exe -u a:[SECRET:basic-auth]"),
         ("run `curl -u a:hunter2`", "run `curl -u a:[SECRET:basic-auth]`"),
     ],
 )
@@ -121,6 +145,9 @@ def test_curl_without_a_literal_password_stays_visible(text):
         'curl \\"',
         "curl -u a:$(",
         "curl -u a:b ",
+        "curl-:",
+        "curl >",
+        "curl a:\\\n",
     ],
 )
 def test_repeated_curl_scans_in_bounded_time(unit):

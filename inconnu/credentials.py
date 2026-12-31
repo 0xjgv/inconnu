@@ -67,14 +67,20 @@ RULES = [
     ),
     (
         "digitalocean-token",
-        r"\bdo[opr]_v1_[0-9a-f]{64}(?![0-9A-Za-z])",
+        r"(?<![^\W_])do[opr]_v1_[0-9a-f]{64}(?![0-9A-Za-z])",
         0.99,
         ("_v1_",),
     ),
-    ("vault-token", r"\bhv[bsr]\.[\w-]{20,}", 0.97, ("hvs.", "hvb.", "hvr.")),
+    (
+        "vault-token",
+        # A digit or capital tells a token from code such as hvs.get_secret_from_store.
+        r"(?<![A-Za-z0-9])hv[bsr]\.(?=[a-z_-]*[A-Z0-9])[A-Za-z0-9_-]{20,}",
+        0.97,
+        ("hvs.", "hvb.", "hvr."),
+    ),
     (
         "telegram-bot-token",
-        r"(?<![0-9])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![\w-])",
+        r"(?<![0-9])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])",
         0.97,
         (":aa",),
     ),
@@ -176,13 +182,14 @@ JWE = re.compile(
 )
 # One shell word: quoted strings, $(...), escapes and plain characters, in any mix. A quote that never closes is plain.
 # "&" separates commands only next to a space or another "&", so unquoted URLs with a query stay one word.
+# A ")" at the end of a word closes the $(...) around the command.
 _SHELL_WORD = re.compile(
-    r"""(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\((?:[^()\r\n]|\([^()\r\n]*\))*\)|\\[^\r\n]"""
-    r"""|&(?![&\s])|[^\s\\\x60|;&<>])+""",
+    r"""(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\((?:[^()\r\n]|\([^()\r\n]*\))*\)|\\[^\r\n]|\\\r?\n(?=\S)"""
+    r"""|&(?![&\s])|\)(?=[^\s"'\x60|;&<>)])|[^\s\\\x60|;&<>)])+""",
     re.DOTALL,
 )
-_SHELL_GAP = re.compile(r"(?:[ \t]|\\\r?\n)*")
-_CURL = re.compile(r"\bcurl\b")
+_SHELL_GAP = re.compile(r"(?:[ \t<>]|\\\r?\n)*")  # "<" and ">" only redirect
+_CURL = re.compile(r"\bcurl(?:\.exe)?(?=[ \t]|\\\r?\n)")
 # Short flags that take no argument can share the dash with -u, as in -su.
 _CURL_USER_OPTION = re.compile(
     r"-[#0-9aBfgGiIjJklLMnNOpqRsSvZ]*[uU]|--(?:proxy-)?user(?:=|$)"
@@ -660,7 +667,8 @@ def _collect(
     if "curl" in text and ":" in text:
         for start, end in _curl_passwords(text):
             value = text[start:end]
-            if not CODE_CALL.fullmatch(value) and value_confidence(value, quoted=True):
+            command_output = value.startswith("$(") and CODE_CALL.fullmatch(value)
+            if not command_output and value_confidence(value, quoted=True):
                 out.append((start, end, "SECRET:basic-auth", 0.9, "rule"))
 
     cookie_ranges = (
