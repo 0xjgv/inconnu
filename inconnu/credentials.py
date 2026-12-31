@@ -270,7 +270,7 @@ BRACKET_PLACEHOLDER = re.compile(
 )
 PLACEHOLDER = re.compile(
     r"^(?:(?i:none|null|nil|undefined|true|false|str|string|int|bool|bytes|any|optional\[.*|secret|password|token|"
-    r"changeme|redacted|hidden|example|test|xxx+)|\*+|\.{3}|<[^>]*>|\$\{[^}]*\}?|\{\{.*\}\}|\{\{-?|%\(?\w*\)?s|"
+    r"changeme|redacted|hidden|example|test|xxx+)|\*+|\.{3}|<[^>]*>|\$\{[^}]*\}?|\{\{.*\}\}|\{\{-?(?:[.$][\w.$]*)?|%\(?\w*\)?s|"
     r"\$[A-Z][A-Z0-9_]*|\$[a-z][a-z_]*|)$"
 )
 _CODE_CALL_ATOM = (
