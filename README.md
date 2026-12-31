@@ -148,8 +148,6 @@ Details that are easy to miss:
   references are redacted.
 - **AWS access key IDs:** any value under an explicit name such as `AWS_ACCESS_KEY_ID=` is redacted, whatever its format.
 - **Command lines:** the password in `curl -u user:password` is redacted.
-- **Split credentials:** AWS, GitHub, Stripe, Google API and npm credentials split across 2-6 quoted literals joined
-  with `+` on one line are redacted. Longer, multi-line or computed expressions are not.
 
 ## Evals
 
