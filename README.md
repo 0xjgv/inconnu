@@ -120,7 +120,7 @@ setup for Claude Code and Codex.
 | `[SSN]` | US Social Security numbers |
 | `[IP]` | IPv4 and IPv6 addresses, except loopback and unspecified addresses and IPv4 netmasks (255.x) |
 | `[PERSON]` | person names: first-name and surname gazetteers, titles (Mr., Dr.), name columns |
-| `[SECRET:<kind>]` | `aws-access-key`, `github-token`, `gitlab-token`, `anthropic-key`, `openai-key`, `slack-token`, `slack-webhook`, `discord-webhook`, `stripe-key`, `google-api-key`, `npm-token`, `pypi-token`, `sendgrid-key`, `jwt`, `jwe`, `private-key`, `password-hash`, `url-password`, `bearer`, `basic-auth`, and `generic` for values of secret-named keys (`password=`, `client_secret:`, `"apiKey": ...`) |
+| `[SECRET:<kind>]` | `aws-access-key`, `github-token`, `gitlab-token`, `anthropic-key`, `openai-key`, `digitalocean-token`, `vault-token`, `telegram-bot-token`, `slack-token`, `slack-webhook`, `discord-webhook`, `stripe-key`, `google-api-key`, `npm-token`, `pypi-token`, `sendgrid-key`, `jwt`, `jwe`, `private-key`, `password-hash`, `url-password`, `bearer`, `basic-auth`, and `generic` for values of secret-named keys (`password=`, `client_secret:`, `"apiKey": ...`) |
 | `[SECRET:entropy]` | unknown secrets: long tokens that look random for their charset |
 
 The entropy detector leaves alone UUIDs, git SHAs and other hex hashes (unless a secret-like key is next to them),
@@ -146,6 +146,7 @@ Details that are easy to miss:
   prefix such as `settings.` or `process.`, when the assignment has spaces around `=`
   (`password = settings.DB_PASSWORD`). Other dotted references are redacted.
 - **AWS access key IDs:** any value under an explicit name such as `AWS_ACCESS_KEY_ID=` is redacted, whatever its format.
+- **Command lines:** the password in `curl -u user:password` is redacted.
 - **Split credentials:** AWS, GitHub, Stripe, Google API and npm credentials split across 2-6 quoted literals joined
   with `+` on one line are redacted. Longer, multi-line or computed expressions are not.
 

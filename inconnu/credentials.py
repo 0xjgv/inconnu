@@ -65,6 +65,19 @@ RULES = [
         0.97,
         ("sk-",),
     ),
+    (
+        "digitalocean-token",
+        r"\bdo[opr]_v1_[0-9a-f]{64}(?![0-9A-Za-z])",
+        0.99,
+        ("_v1_",),
+    ),
+    ("vault-token", r"\bhv[bsr]\.[\w-]{20,}", 0.97, ("hvs.", "hvb.", "hvr.")),
+    (
+        "telegram-bot-token",
+        r"(?<![0-9])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![\w-])",
+        0.97,
+        (":aa",),
+    ),
     ("slack-token", r"\bxox[abposr]-(?:\d+-)+[0-9A-Za-z-]{10,}", 0.97, ("xox",)),
     (
         "slack-webhook",
@@ -161,6 +174,13 @@ JWE = re.compile(
     rf"(?<![\w.-])(?P<header>{_JWE_HEADER_START}[A-Za-z0-9_-]{{0,4094}})\.[A-Za-z0-9_-]*\."
     r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+(?![\w=-]|\.[\w.-])"
 )
+# curl -u/--user USER:PASSWORD (and -U/--proxy-user), within one shell command.
+CURL_USER = re.compile(
+    r"""\bcurl\b(?:"[^"\r\n]*"|'[^'\r\n]*'|\\\r?\n|[^\r\n"'|;&]){0,256}?"""
+    r"""\s(?:-[A-Za-z]*[uU]|--(?:proxy-)?user)[ \t=]*"""
+    r"""(?:"[^\s:"]{1,128}:(?P<dq>[^"\r\n]+)"|'[^\s:']{1,128}:(?P<sq>[^'\r\n]+)'"""
+    r"""|[^\s:"']{1,128}:(?P<bare>[^\s"'\x60]+))"""
+)
 PEM_BEGIN = re.compile(r"-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----")
 PEM_END = re.compile(r"-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----")
 # Backticks and trailing ,;)}] belong to the surrounding prose or code, as for bare key=value values.
@@ -188,7 +208,7 @@ _URL_HOST = re.compile(
 )
 
 _PROV_CS = re.compile(
-    r"\$(?:2|argon2)|_(?:live_|test_)|A(?:3T|BIA|CCA|Iza|KIA|SIA)|bcrypt_"
+    r"\$(?:2|argon2)|_(?:live_|test_)|:AA|do[opr]_v1_|hv[bsr]\.|A(?:3T|BIA|CCA|Iza|KIA|SIA)|bcrypt_"
     r"|g(?:h[oprus]_|ithub_pat_|l(?:cbt-|dt-|p(?:at-|tt-)|rt-))"
     r"|npm_|p(?:bkdf2_|ypi-)|s(?:crypt\$|k-)|SG\.|whsec_|xox"
 )
@@ -565,6 +585,7 @@ def _collect(
         or "$" in text
         or "A" in text
         or "SG." in text
+        or "hv" in text
         or "xox" in text
     ) and _PROV_CS.search(text) is not None
 
@@ -596,6 +617,12 @@ def _collect(
             out.append((start, end, "SECRET:private-key", 0.99, "rule"))
     if "earer" in lower or "basic" in lower:
         _collect_rules(_AUTH_HEADER_RULES, text, lower, out)
+    if "curl" in text and ":" in text:
+        for m in CURL_USER.finditer(text):
+            value = m.group(m.lastgroup)
+            if not CODE_CALL.fullmatch(value) and value_confidence(value, quoted=True):
+                start, end = m.span(m.lastgroup)
+                out.append((start, end, "SECRET:basic-auth", 0.9, "rule"))
 
     cookie_ranges = (
         _cookie_ranges(text, lower, key_info)
