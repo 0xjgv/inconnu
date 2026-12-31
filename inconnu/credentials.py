@@ -174,12 +174,18 @@ JWE = re.compile(
     rf"(?<![\w.-])(?P<header>{_JWE_HEADER_START}[A-Za-z0-9_-]{{0,4094}})\.[A-Za-z0-9_-]*\."
     r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+(?![\w=-]|\.[\w.-])"
 )
-# curl -u/--user USER:PASSWORD (and -U/--proxy-user), within one shell command.
-CURL_USER = re.compile(
-    r"""\bcurl\b(?:"[^"\r\n]*"|'[^'\r\n]*'|\\\r?\n|[^\r\n"'|;&]){0,256}?"""
-    r"""\s(?:-[A-Za-z]*[uU]|--(?:proxy-)?user)[ \t=]*"""
-    r"""(?:"[^\s:"]{1,128}:(?P<dq>[^"\r\n]+)"|'[^\s:']{1,128}:(?P<sq>[^'\r\n]+)'"""
-    r"""|[^\s:"']{1,128}:(?P<bare>[^\s"'\x60]+))"""
+# One shell word: quoted strings, $(...), escapes and plain characters, in any mix. A quote that never closes is plain.
+# "&" separates commands only next to a space or another "&", so unquoted URLs with a query stay one word.
+_SHELL_WORD = re.compile(
+    r"""(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\((?:[^()\r\n]|\([^()\r\n]*\))*\)|\\[^\r\n]"""
+    r"""|&(?![&\s])|[^\s\\\x60|;&<>])+""",
+    re.DOTALL,
+)
+_SHELL_GAP = re.compile(r"(?:[ \t]|\\\r?\n)*")
+_CURL = re.compile(r"\bcurl\b")
+# Short flags that take no argument can share the dash with -u, as in -su.
+_CURL_USER_OPTION = re.compile(
+    r"-[#0-9aBfgGiIjJklLMnNOpqRsSvZ]*[uU]|--(?:proxy-)?user(?:=|$)"
 )
 PEM_BEGIN = re.compile(r"-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----")
 PEM_END = re.compile(r"-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----")
@@ -270,7 +276,7 @@ BRACKET_PLACEHOLDER = re.compile(
 )
 PLACEHOLDER = re.compile(
     r"^(?:(?i:none|null|nil|undefined|true|false|str|string|int|bool|bytes|any|optional\[.*|secret|password|token|"
-    r"changeme|redacted|hidden|example|test|xxx+)|\*+|\.{3}|<[^>]*>|\$\{[^}]*\}?|\{\{.*\}\}|\{\{-?|%\(?\w*\)?s|"
+    r"changeme|redacted|hidden|example|test|xxx+)|\*+|\.{3}|<[^>]*>|\$\{[^}]*\}?|\{\{.*\}\}|\{\{-?(?:[.$][\w.$]*)?|%\(?\w*\)?s|"
     r"\$[A-Z][A-Z0-9_]*|\$[a-z][a-z_]*|)$"
 )
 _CODE_CALL_ATOM = (
@@ -522,6 +528,40 @@ def _collect_rules(rules: tuple, text: str, lower: str, out: list[tuple]) -> Non
                 break
 
 
+def _curl_passwords(text: str):
+    """(start, end) of each password in curl -u/-U/--user/--proxy-user USER:PASSWORD."""
+    seen = set()  # words already read, so a text full of "curl" is still read once
+    for command in _CURL.finditer(text):
+        pos = command.end()
+        expects_user = False
+        while word := _SHELL_WORD.match(text, _SHELL_GAP.match(text, pos).end()):
+            start, pos = word.span()
+            option = None if expects_user else _CURL_USER_OPTION.match(text, start, pos)
+            if option or expects_user:
+                value = option.end() if option else start
+                if span := _password_span(text, value, pos):
+                    yield span
+            expects_user = option is not None and option.end() == pos
+            if start in seen:
+                break
+            seen.add(start)
+
+
+def _password_span(text: str, start: int, end: int) -> tuple[int, int] | None:
+    """The part of a USER:PASSWORD shell word after the colon, without the quotes around it."""
+    colon = text.find(":", start, end)
+    if colon < 0:
+        return None
+    start_password, closing = colon + 1, text[end - 1]
+    if closing in "\"'":
+        if closing == text[start_password : start_password + 1] and end > colon + 2:
+            start_password += 1  # user:'password'
+            end -= 1
+        elif closing == text[start]:
+            end -= 1  # "user:password"
+    return (start_password, end) if start_password < end else None
+
+
 def _plausible_stripe(value: str) -> bool:
     prefix = next(
         (p for p in ("sk_live_", "rk_live_", "whsec_") if value.startswith(p)), ""
@@ -621,10 +661,9 @@ def _collect(
     if "earer" in lower or "basic" in lower:
         _collect_rules(_AUTH_HEADER_RULES, text, lower, out)
     if "curl" in text and ":" in text:
-        for m in CURL_USER.finditer(text):
-            value = m.group(m.lastgroup)
+        for start, end in _curl_passwords(text):
+            value = text[start:end]
             if not CODE_CALL.fullmatch(value) and value_confidence(value, quoted=True):
-                start, end = m.span(m.lastgroup)
                 out.append((start, end, "SECRET:basic-auth", 0.9, "rule"))
 
     cookie_ranges = (

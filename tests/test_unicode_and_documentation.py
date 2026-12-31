@@ -32,6 +32,7 @@ def test_invalid_unicode_grouped_card_remains_visible():
         "mail@ఉదాహరణ.భారత్",
         "mail@ตัวอย่าง.ไทย",
         "kontakt@bu\u0308cher.de",
+        "か\u3099@example.com",
     ],
 )
 def test_unicode_domain_email_redacts_original_span(prefix, address):
@@ -47,8 +48,11 @@ def test_ascii_text_with_punycode_tld_redacts_whole_address():
 
 
 @pytest.mark.parametrize("filler", ["谢" * 80, "ปัญหามี" * 12])
-def test_email_inside_unspaced_script_is_redacted(filler):
-    assert "example" not in redact(f"{filler}user@example.com{filler}")[0]
+def test_email_inside_unspaced_script_is_redacted_whole(filler):
+    text = f"{filler}user@example.com{filler}"
+    ((start, end),) = [(f["start"], f["end"]) for f in redact(text)[1]]
+    assert start <= len(filler)
+    assert end == len(filler) + len("user@example.com")
 
 
 @pytest.mark.parametrize(
@@ -57,6 +61,10 @@ def test_email_inside_unspaced_script_is_redacted(filler):
         ("联系alice@example.com和bob@example.com谢谢", "[EMAIL]和[EMAIL]谢谢"),
         ("mail@उदाहरण.भारतuser@example.com", "[EMAIL][EMAIL]"),
         ("mail@example.оrg now", "[EMAIL] now"),
+        ("mail@example.vermögensberater now", "[EMAIL] now"),
+        ("mail@example.việt now", "[EMAIL] now"),
+        ("mail@example.vi\u1dc4et now", "[EMAIL] now"),
+        ("mail@example.vermo\u0308gensberater now", "[EMAIL] now"),
     ],
 )
 def test_run_together_and_mixed_script_addresses_are_redacted(text, expected):
