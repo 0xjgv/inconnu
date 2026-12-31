@@ -94,6 +94,14 @@ def test_epoch_remeasures_parent_and_keeps_failed_row_failed(tmp_path, monkeypat
     with pytest.raises(SystemExit, match="already has a row"):
         board.evaluate("append", corpus, new["commit"], "Duplicate")
 
+    corpus.write_text("epoch 1")
+    third = {**deepcopy(previous), "commit": "3" * 40}
+    versions[third["commit"]] = third
+    assert board.evaluate("append", corpus, third["commit"], "Return") == 0
+    text = md.read_text()
+    assert text.count("## Dev epoch") == 2
+    assert [r["commit"][0] for r in board.history(text)] == ["1", "3", "1", "2"]
+
 
 @pytest.mark.parametrize("revision", [None, "1" * 40])
 def test_append_refuses_uncommitted_evaluator(tmp_path, monkeypatch, revision):

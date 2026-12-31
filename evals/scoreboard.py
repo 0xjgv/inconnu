@@ -1,4 +1,4 @@
-"""Score a detector on a fixed dev corpus. Run from the repo with python -m evals.scoreboard."""
+"""Score a detector on the frozen corpus. Run from the repo with python -m evals.scoreboard."""
 
 import argparse
 import hashlib
@@ -34,11 +34,10 @@ TIMING_PAIRS = 5
 ROOT = Path(__file__).resolve().parents[1]
 # Rows are measured with the working evaluator, even for --revision, so it must match Git.
 EVALUATOR = (
-    "evals/generate.py",
+    "evals/frozen",
+    "evals/frozen_eval.py",
     "evals/run.py",
     "evals/scoreboard.py",
-    "evals/fixtures",
-    "uv.lock",  # the generator reads it into the corpus
 )
 BOARD = ROOT / "evals/SCOREBOARD.md"
 GIT = shutil.which("git") or "git"
@@ -263,8 +262,18 @@ def report(row, label, checks):
     )
 
 
-def append(text, addition):
+def append(text, digest, addition):
+    """Add rows to the corpus's section, or start that section at the end of the board."""
     import fcntl
+
+    before, heading, rest = text.partition(f"\n## Dev epoch `{digest}`\n")
+    if heading:
+        section, following, after = rest.partition("\n## ")
+        updated = before + heading + section.rstrip() + "\n" + addition
+        if following:
+            updated += following + after
+    else:
+        updated = text.rstrip() + f"\n\n## Dev epoch `{digest}`\n\n" + TABLE + addition
 
     lock_dir = ROOT / "evals/data"
     lock_dir.mkdir(exist_ok=True)
@@ -275,7 +284,7 @@ def append(text, addition):
                 "Scoreboard changed during measurement. Rerun against its new parent."
             )
         with tempfile.NamedTemporaryFile(mode="w", dir=BOARD.parent, delete=False) as f:
-            f.write(text.rstrip() + "\n" + addition)
+            f.write(updated)
         os.chmod(f.name, BOARD.stat().st_mode)
         os.replace(f.name, BOARD)
 
@@ -294,10 +303,7 @@ def evaluate(
     text = BOARD.read_text()
     rows = history(text)
     digest = hashlib.sha256(corpus.read_bytes()).hexdigest()
-    start = len(rows)
-    while start and rows[start - 1]["corpus"] == (dev_digest or digest):
-        start -= 1
-    epoch = rows[start:]
+    epoch = [row for row in rows if row["corpus"] == (dev_digest or digest)]
     dirty = working and bool(
         git("status", "--porcelain", "--", "inconnu", "pyproject.toml")
     )
@@ -346,25 +352,23 @@ def evaluate(
         )
         if not reason and (worsened or not current["passed"]):
             raise SystemExit("Supply REASON for a guarded regression or failed gate.")
-        if not epoch:
-            addition = f"\n## Dev epoch `{digest}`\n\n" + TABLE
-            if base is not current:
-                base_row = {
-                    **base,
-                    "corpus": digest,
-                    "timing": paired_timing(corpus, base["commit"], base["commit"]),
-                }
-                base_checks = gates(base_row, base_row, base_row)
-                base_row["passed"] = all(flag for flag, _ in base_checks.values())
-                addition += render(base_row, "Epoch baseline", base_checks)
-        else:
-            addition = ""
-        append(text, addition + render(current, label, checks, reason))
+        addition = ""
+        if not epoch and base is not current:
+            base_row = {
+                **base,
+                "corpus": digest,
+                "timing": paired_timing(corpus, base["commit"], base["commit"]),
+            }
+            base_checks = gates(base_row, base_row, base_row)
+            base_row["passed"] = all(flag for flag, _ in base_checks.values())
+            addition = render(base_row, "Epoch baseline", base_checks)
+        append(text, digest, addition + render(current, label, checks, reason))
     return 0 if current["passed"] else 1
 
 
 def main():
     from evals import generate
+    from evals.frozen_eval import load_corpus
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["score", "append", "holdout"])
@@ -380,10 +384,13 @@ def main():
         .decode()
         .strip()
     )
-    seed = 3 + secrets.randbelow(2**31) if args.mode == "holdout" else 1
+    seed = 3 + secrets.randbelow(2**31) if args.mode == "holdout" else None
     with tempfile.TemporaryDirectory() as folder:
         fixture = Path(folder) / "dev.jsonl"
-        generate.main((("dev", 1),), Path(folder))
+        _, records = load_corpus()
+        fixture.write_text(
+            "".join(json.dumps(r) + "\n" for r in records if "expected" not in r)
+        )
         dev_digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
         if args.mode == "holdout":
             generate.main((("dev", seed),), Path(folder))

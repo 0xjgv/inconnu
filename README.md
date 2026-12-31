@@ -179,7 +179,7 @@ Latency on Python 3.14.10 (arm64): p50 12.8 µs and p99 90.3 µs per cell under 
 
 ## Scoreboard
 
-Run `make score` to measure the working detector on dev. Minimize weighted leak and false-redaction cost while passing all four gates. Every detector PR appends a row with `make scoreboard LABEL="description"`. Explain declines in guarded metrics with `REASON="explanation"`. Use `make scoreboard-holdout` to sanity-check a fresh seed, and reserve the test split for releases. The [scoreboard](evals/SCOREBOARD.md) records the corpus, costs, gate definitions and historical rows.
+Run `make score` to measure the working detector on the frozen corpus. Minimize weighted leak and false-redaction cost while passing all four gates. Every detector PR appends a row with `make scoreboard LABEL="description"`. Explain declines in guarded metrics with `REASON="explanation"`. Use `make scoreboard-holdout` to sanity-check a fresh seed, and reserve the test split for releases. The [scoreboard](evals/SCOREBOARD.md) records the corpus, costs, gate definitions and historical rows.
 
 ### Frozen regression check
 
