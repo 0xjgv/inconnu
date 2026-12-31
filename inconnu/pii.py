@@ -44,7 +44,7 @@ _MARKS = "".join(
 _EMAIL_UNICODE = re.compile(
     rf"(?<![A-Za-z0-9_.%+/-])[\w.%+{_MARKS}-]{{1,64}}@"
     rf"(?:[^\W_](?:(?:[^\W_]|[{_MARKS}-]){{0,61}}(?:[^\W_]|[{_MARKS}]))?\.)+"
-    rf"(?:(?:{_PUNYCODE_TLD}|[A-Za-z]{{2,24}})(?![A-Za-z0-9_\u00c0-\u036f])"
+    rf"(?:(?:{_PUNYCODE_TLD}|[A-Za-z]{{2,24}})(?![A-Za-z0-9_\u00c0-\u02af\u1e00-\u1eff{_MARKS}])"
     rf"|(?:[^\W\d_A-Za-z]|[{_MARKS}]){{2,24}}"
     rf"|(?:[^\W\d_]|[{_MARKS}]){{2,24}}(?![A-Za-z0-9_]))"
 )

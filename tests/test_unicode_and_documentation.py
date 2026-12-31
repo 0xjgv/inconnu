@@ -62,6 +62,8 @@ def test_email_inside_unspaced_script_is_redacted_whole(filler):
         ("mail@उदाहरण.भारतuser@example.com", "[EMAIL][EMAIL]"),
         ("mail@example.оrg now", "[EMAIL] now"),
         ("mail@example.vermögensberater now", "[EMAIL] now"),
+        ("mail@example.việt now", "[EMAIL] now"),
+        ("mail@example.vi\u1dc4et now", "[EMAIL] now"),
         ("mail@example.vermo\u0308gensberater now", "[EMAIL] now"),
     ],
 )
