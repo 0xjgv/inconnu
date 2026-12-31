@@ -110,6 +110,7 @@ def test_provider_prefix_without_a_token_stays_visible(text):
         ),
         ("curl -u 'a:Blue(2026)' x", "curl -u 'a:[SECRET:basic-auth]' x"),
         ("curl -u a:Blue[71] x", "curl -u a:[SECRET:basic-auth] x"),
+        ('curl "$(curl -u a:hunter2 x)"', 'curl "$(curl -u a:[SECRET:basic-auth] x)"'),
         ("curl.exe -u a:hunter2", "curl.exe -u a:[SECRET:basic-auth]"),
         ("run `curl -u a:hunter2`", "run `curl -u a:[SECRET:basic-auth]`"),
     ],
@@ -147,6 +148,8 @@ def test_curl_without_a_literal_password_stays_visible(text):
         "curl -u a:b ",
         "curl-:",
         "curl >",
+        "curl )$('",
+        "\\)$(-u curl ",
         "curl a:\\\n",
     ],
 )

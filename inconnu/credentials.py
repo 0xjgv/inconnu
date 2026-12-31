@@ -182,10 +182,10 @@ JWE = re.compile(
 )
 # One shell word: quoted strings, $(...), escapes and plain characters, in any mix. A quote that never closes is plain.
 # "&" separates commands only next to a space or another "&", so unquoted URLs with a query stay one word.
-# A ")" at the end of a word closes the $(...) around the command.
+# A ")" outside quotes ends the word: it closes the $(...) around the command.
 _SHELL_WORD = re.compile(
     r"""(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\((?:[^()\r\n]|\([^()\r\n]*\))*\)|\\[^\r\n]|\\\r?\n(?=\S)"""
-    r"""|&(?![&\s])|\)(?=[^\s"'\x60|;&<>)])|[^\s\\\x60|;&<>)])+""",
+    r"""|&(?![&\s])|[^\s\\\x60|;&<>)])+""",
     re.DOTALL,
 )
 _SHELL_GAP = re.compile(r"(?:[ \t<>]|\\\r?\n)*")  # "<" and ">" only redirect
@@ -535,11 +535,17 @@ def _collect_rules(rules: tuple, text: str, lower: str, out: list[tuple]) -> Non
 def _curl_passwords(text: str):
     """(start, end) of each password in curl -u/-U/--user/--proxy-user USER:PASSWORD."""
     seen = set()  # words already read, so a text full of "curl" is still read once
+    read_to = 0
     for command in _CURL.finditer(text):
         pos = command.end()
+        # A curl inside a word already read, as in "$(curl ...)", gets a bounded second reading.
+        limit = len(text) if pos >= read_to else pos + 2048
         expects_user = False
-        while word := _SHELL_WORD.match(text, _SHELL_GAP.match(text, pos).end()):
+        while word := _SHELL_WORD.match(
+            text, _SHELL_GAP.match(text, pos, limit).end(), limit
+        ):
             start, pos = word.span()
+            read_to = max(read_to, pos)
             option = None if expects_user else _CURL_USER_OPTION.match(text, start, pos)
             if option or expects_user:
                 value = option.end() if option else start
