@@ -67,14 +67,20 @@ RULES = [
     ),
     (
         "digitalocean-token",
-        r"\bdo[opr]_v1_[0-9a-f]{64}(?![0-9A-Za-z])",
+        r"(?<![^\W_])do[opr]_v1_[0-9a-f]{64}(?![0-9A-Za-z])",
         0.99,
         ("_v1_",),
     ),
-    ("vault-token", r"\bhv[bsr]\.[\w-]{20,}", 0.97, ("hvs.", "hvb.", "hvr.")),
+    (
+        "vault-token",
+        # A digit or capital tells a token from code such as hvs.get_secret_from_store.
+        r"(?<![A-Za-z0-9])hv[bsr]\.(?=[a-z_-]*[A-Z0-9])[A-Za-z0-9_-]{20,}",
+        0.97,
+        ("hvs.", "hvb.", "hvr."),
+    ),
     (
         "telegram-bot-token",
-        r"(?<![0-9])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![\w-])",
+        r"(?<![0-9])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])",
         0.97,
         (":aa",),
     ),
@@ -176,13 +182,14 @@ JWE = re.compile(
 )
 # One shell word: quoted strings, $(...), escapes and plain characters, in any mix. A quote that never closes is plain.
 # "&" separates commands only next to a space or another "&", so unquoted URLs with a query stay one word.
+# A ")" outside quotes ends the word: it closes the $(...) around the command.
 _SHELL_WORD = re.compile(
-    r"""(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\((?:[^()\r\n]|\([^()\r\n]*\))*\)|\\[^\r\n]"""
-    r"""|&(?![&\s])|[^\s\\\x60|;&<>])+""",
+    r"""(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\((?:[^()\r\n]|\([^()\r\n]*\))*\)|\\[^\r\n]|\\\r?\n(?=\S)"""
+    r"""|&(?![&\s])|[^\s\\\x60|;&<>)])+""",
     re.DOTALL,
 )
-_SHELL_GAP = re.compile(r"(?:[ \t]|\\\r?\n)*")
-_CURL = re.compile(r"\bcurl\b")
+_SHELL_GAP = re.compile(r"(?:[ \t<>]|\\\r?\n)*")  # "<" and ">" only redirect
+_CURL = re.compile(r"\bcurl(?:\.exe)?(?=[ \t]|\\\r?\n)")
 # Short flags that take no argument can share the dash with -u, as in -su.
 _CURL_USER_OPTION = re.compile(
     r"-[#0-9aBfgGiIjJklLMnNOpqRsSvZ]*[uU]|--(?:proxy-)?user(?:=|$)"
@@ -263,7 +270,9 @@ _KV_VALUE = re.compile(
     r"\s*(?:\"(?P<dq>(?:[^\"\\\n]|\\.?)*)(?:\"|(?=\n|\Z))"
     r"|'(?P<sq>(?:[^'\\\n]|\\.?)*)(?:'|(?=\n|\Z))"
     r"|\x60(?P<bq>[^\x60\n]*)(?:\x60|(?=\n|\Z))"
-    r"|(?P<bare>(?:[^\s\"'\x60,;)}\]<>]|[,;)}\]](?=[^\s\"'\x60,;)}\]]))+))"
+    # An unquoted {{ template }} can contain spaces and quotes.
+    r"|(?P<bare>\{\{[^{}\r\n]*\}\}(?=[,;)}\]]*(?:[\s\"'\x60<>]|\Z))"
+    r"|(?:[^\s\"'\x60,;)}\]<>]|[,;)}\]](?=[^\s\"'\x60,;)}\]]))+))"
 )
 # An unquoted labeled passphrase on its own line can contain spaces.
 PASSPHRASE_LINE = re.compile(
@@ -276,7 +285,7 @@ BRACKET_PLACEHOLDER = re.compile(
 )
 PLACEHOLDER = re.compile(
     r"^(?:(?i:none|null|nil|undefined|true|false|str|string|int|bool|bytes|any|optional\[.*|secret|password|token|"
-    r"changeme|redacted|hidden|example|test|xxx+)|\*+|\.{3}|<[^>]*>|\$\{[^}]*\}?|\{\{.*\}\}|\{\{-?(?:[.$][\w.$]*)?|%\(?\w*\)?s|"
+    r"changeme|redacted|hidden|example|test|xxx+)|\*+|\.{3}|<[^>]*>|\$\{[^}]*\}?|\{\{.*\}\}|%\(?\w*\)?s|"
     r"\$[A-Z][A-Z0-9_]*|\$[a-z][a-z_]*|)$"
 )
 _CODE_CALL_ATOM = (
@@ -291,11 +300,13 @@ CODE_CALL = re.compile(
     rf"|\$\([A-Za-z_][\w.-]*(?:[ \t]+[^)\r\n]*)?\))"
     r"(?=$|[\s\"'\x60,;)}\]<>])"
 )
+_TF_INDEX = r"(?:\[(?:\d+|\*|each\.(?:key|value)|count\.index)\])?"
 CODE_VALUE = re.compile(
     r":$|^(?:os|process|self|this|config|settings|env|request|req|ctx|params|args|kwargs|cls)\."
     # Terraform: var.db_password, module.db[0].password, aws_secretsmanager_secret_version.db.secret_string
-    r"|^(?:var|local|module|data|(?:aws|azurerm|google|kubernetes|random|tls|vault)_[a-z0-9_]+\.[\w-]+(?:\[[^\]]*\])?)"
-    r"(?:\.[A-Za-z_][\w-]*(?:\[[^\]]*\])?)+$"
+    rf"|^(?:var|local|module\.[A-Za-z_][\w-]*{_TF_INDEX}"
+    r"|(?:data\.[a-z0-9]+|aws|azurerm|google|kubernetes|random|tls|vault)_[a-z0-9_]+"
+    rf"\.[A-Za-z_][\w-]*{_TF_INDEX})(?:\.[A-Za-z_][\w-]*{_TF_INDEX})+$"
 )
 _ALPHA_UNDER = re.compile(r"[A-Za-z_]+")
 
@@ -531,11 +542,17 @@ def _collect_rules(rules: tuple, text: str, lower: str, out: list[tuple]) -> Non
 def _curl_passwords(text: str):
     """(start, end) of each password in curl -u/-U/--user/--proxy-user USER:PASSWORD."""
     seen = set()  # words already read, so a text full of "curl" is still read once
+    read_to = 0
     for command in _CURL.finditer(text):
         pos = command.end()
+        # A curl inside a word already read, as in "$(curl ...)", gets a bounded second reading.
+        limit = len(text) if pos >= read_to else pos + 2048
         expects_user = False
-        while word := _SHELL_WORD.match(text, _SHELL_GAP.match(text, pos).end()):
+        while word := _SHELL_WORD.match(
+            text, _SHELL_GAP.match(text, pos, limit).end(), limit
+        ):
             start, pos = word.span()
+            read_to = max(read_to, pos)
             option = None if expects_user else _CURL_USER_OPTION.match(text, start, pos)
             if option or expects_user:
                 value = option.end() if option else start
@@ -663,7 +680,8 @@ def _collect(
     if "curl" in text and ":" in text:
         for start, end in _curl_passwords(text):
             value = text[start:end]
-            if not CODE_CALL.fullmatch(value) and value_confidence(value, quoted=True):
+            command_output = value.startswith("$(") and CODE_CALL.fullmatch(value)
+            if not command_output and value_confidence(value, quoted=True):
                 out.append((start, end, "SECRET:basic-auth", 0.9, "rule"))
 
     cookie_ranges = (
