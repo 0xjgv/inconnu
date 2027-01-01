@@ -5,7 +5,7 @@ from __future__ import annotations
 from operator import itemgetter
 
 from . import credentials, entropy, markdown, person, pii
-from ._keys import NO_KEY, KeyInfo, classify_key
+from ._keys import NO_KEY, KeyInfo, classify_key, is_secret_key
 
 # Below LOW a candidate is dropped; at or above it, it is redacted. The threshold comes from evals/.
 LOW = 0.5
@@ -229,6 +229,7 @@ def redact_batch(
 def redact_json(data):
     """Redact every string, integer and dict key in a JSON value; dict keys and column names give context.
 
+    A secret key in "name" gives context to its sibling string "value".
     A dict with "rows" (lists) and "cols" or "columns" (names or {"name": ...}) gives each row cell its column name.
     Two keys that redact to the same placeholder become "[EMAIL]" and "[EMAIL] (2)". Tuples come back as lists.
     Types JSON lacks (dates, bytes, Decimal, sets, sqlite3.Row) come back unchanged and unredacted: convert them first.
@@ -300,7 +301,15 @@ def redact_json(data):
                         else:
                             value.append(walk(row, key, parent))
                 else:
-                    if isinstance(k, str):
+                    if (
+                        k == "value"
+                        and isinstance(v, str)
+                        and v not in ("required", "optional")
+                        and isinstance(sibling := node.get("name"), str)
+                        and is_secret_key(sibling)
+                    ):
+                        child_key, child_parent = sibling, None
+                    elif isinstance(k, str):
                         if "." in k:
                             child_key, child_parent = k, None
                         else:

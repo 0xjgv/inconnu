@@ -561,6 +561,36 @@ class HardGen:
                 tok = self.s(B62, 16)
                 self.add_sub(cat, "AWS_ACCESS_KEY_ID={v}", tok, "SECRET", "generic")
 
+    def pgpassword(self, n: int) -> None:
+        for i in range(n):
+            value = self.s(B62, self.r.randint(7, 15))
+            field = self.r.choice(["PGAPPNAME", "PGDATABASE", "PGSERVICE"])
+            service = self.r.choice(["billing", "catalog", "audit", "orders"])
+            label = f"{service}_{self.r.randint(1, 999)}"
+            keyed = i % 2 == 1
+            template = "{v}"
+            if not keyed:
+                template = self.r.choice(
+                    [
+                        f"PGPASSWORD={{v}} psql -h {service}.internal",
+                        f'export PGPASSWORD="{{v}}"\npg_dump {service}',
+                        f"PGUSER=backup\nPGPASSWORD='{{v}}'\nPGHOST={service}.internal",
+                    ]
+                )
+            self.add_sub(
+                "pos:hard:pgpassword",
+                template,
+                value,
+                "SECRET",
+                "generic",
+                key="PGPASSWORD" if keyed else None,
+            )
+            self.add(
+                "neg:hard:pgpassword",
+                template.replace("PGPASSWORD", field).replace("{v}", label),
+                key=field if keyed else None,
+            )
+
 
 def build(seed: int = 1, per_category: int = 60) -> list[dict]:
     g = HardGen(seed)
@@ -585,6 +615,7 @@ def build(seed: int = 1, per_category: int = 60) -> list[dict]:
     g.unicode_emails(per_category)
     g.unicode_spaced_cards(per_category)
     g.labeled_values(per_category)
+    g.pgpassword(per_category)
     return g.records
 
 

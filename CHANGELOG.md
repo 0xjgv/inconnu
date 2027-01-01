@@ -31,6 +31,8 @@ Changed
   so headers such as `SSN`, `Card Number` and `**phoneNumber**` redact their columns.
 
 Fixed
+- Passwords in `PGPASSWORD` assignments and JSON environment entries such as
+  `{"name":"DB_PASSWORD","value":"hunter2"}` are redacted.
 - `redact_json()` redacts tuples and returns them as lists. It used to return them unredacted, which exposed rows passed
   straight from a database driver such as `sqlite3`.
 - Passwords containing `(`, `[` or a leading `$`, URL passwords that start with a digit and contain `/`, and passwords

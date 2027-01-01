@@ -69,7 +69,9 @@ wheel to PyPI. `make install-cli` installs the current checkout as the global `i
   from; it lets a value be judged by its column (a `password` cell, a `phone` cell, a `request_id` cell).
 - `redact_batch(cells, keys=None)` redacts many short texts, such as the cells of a query result.
 - `redact_json(data)` redacts every string, integer, integral float and dict key in a JSON value,
-  keeping its structure. Dict keys are the context for their values. A dict with `rows` (lists) and `cols` or
+  keeping its structure. Dict keys give context to their values. In a pair such as
+  `{"name":"DB_PASSWORD","value":"hunter2"}`, the secret name also applies to the sibling string `value`.
+  The literal form markers `required` and `optional` skip this inference. A dict with `rows` (lists) and `cols` or
   `columns` (names, or objects with a `name`) gives each cell its column name. Two keys that redact to the same
   placeholder become `[EMAIL]` and `[EMAIL] (2)`. Tuples, such as database rows, are redacted and come back as lists.
   Types JSON lacks (dates, bytes, `Decimal`, sets, `sqlite3.Row`) come back unchanged and unredacted, so convert them
