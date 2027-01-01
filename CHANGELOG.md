@@ -22,6 +22,7 @@ Added
   `Mc`/`De` surnames, international titles, post-nominals and Dutch particles.
 
 Changed
+- Kubernetes pod names stay visible as full values and in kubectl status rows. Secret fields still redact them.
 - The entropy detector leaves Go module checksums in `go.sum` lines visible.
 - Base64 bodies of complete public key and certificate PEM blocks stay visible.
 - In free text, `example.com`, `example.net` and `example.org` emails and RFC 5737 addresses stay visible next to words

@@ -619,6 +619,26 @@ class HardGen:
             )
             self.add("neg:hard:sql-tables", text.replace(secret, harmless, 1))
 
+    def pod_names(self, n: int) -> None:
+        for i in range(n):
+            app = self.r.choice(["worker", "redis", "billing", "frontend"])
+            pod = f"{app}-{self.s('456789bcdf', 10)}-{self.s('bcdfghjklmnpqrstvwxz2456789', 5)}"
+            template = self.r.choice(
+                ["token={v}", 'token="{v}"', f"service={app} token={{v}} region=west"]
+            )
+            self.add_sub("pos:hard:pod-names", template, pod, "SECRET", "generic")
+            if i % 2:
+                key = self.r.choice(
+                    ["metadata.name", "pod", "name", "podName", "involvedObject.name"]
+                )
+                self.add("neg:hard:pod-names", pod, key=key)
+            else:
+                status = self.r.choice(
+                    ["1/1   Running", "0/1   Pending", "2/2   Running"]
+                )
+                age = self.r.randint(1, 59)
+                self.add("neg:hard:pod-names", f"{pod}   {status}   0   {age}m")
+
 
 def build(seed: int = 1, per_category: int = 60) -> list[dict]:
     g = HardGen(seed)
@@ -645,6 +665,7 @@ def build(seed: int = 1, per_category: int = 60) -> list[dict]:
     g.labeled_values(per_category)
     g.pgpassword(per_category)
     g.sql_tables(per_category)
+    g.pod_names(per_category)
     return g.records
 
 

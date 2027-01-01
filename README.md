@@ -126,7 +126,8 @@ setup for Claude Code and Codex.
 | `[SECRET:entropy]` | unknown secrets: long tokens that look random for their charset |
 
 The entropy detector leaves alone UUIDs, git SHAs and other hex hashes (unless a secret-like key is next to them),
-digests (`sha256:`, `sha512-`), data URIs, public SSH keys, base64-encoded sentences, identifiers, paths, wheel tags,
+digests (`sha256:`, `sha512-`), Go module checksums, data URIs, public SSH keys, public PEM blocks,
+Kubernetes pod names in cells and status rows, base64-encoded sentences, identifiers, paths, wheel tags,
 and values under ID-like keys (`request_id`, `etag`, `checksum`). Company names are not redacted on purpose; names of
 companies that are also person names (Morgan Stanley) can be.
 

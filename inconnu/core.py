@@ -103,6 +103,13 @@ def _spans(text: str, key: str | None, key_info: KeyInfo | None = None) -> list[
     if cred_n and len(out) > cred_n:
         # Match _DEFAULT_DETECTORS tie-breaking order (pii before credentials).
         out = out[cred_n:] + out[:cred_n]
+    if (
+        n >= 18
+        and text[-6] == "-"
+        and not key_info.is_secret
+        and entropy.POD_NAME.fullmatch(text)
+    ):
+        return _merge(out)
     covered = [(s, e, c) for s, e, _, c, _ in out if c >= 0.95] if out else None
     if (
         key_info.is_name
