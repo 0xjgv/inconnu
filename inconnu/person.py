@@ -149,8 +149,15 @@ _NON_PERSON_NAME_WORDS = frozenset(
     "disclosure exposure validation encryption bypass overflow escalation misconfiguration "
     "broken hardcoded cross site web cloud app api core infra ops analytics payments platform "
     "service engine console gateway cluster pipeline storage network database monitor scanner "
-    "tracker widget module plugin theme layout template".split()
+    "tracker widget module plugin theme layout template "
+    "studio compose checkout primary rails server build batch".split()
 )
+# Tech words that can also be a person's first name or surname.
+_AMBIGUOUS_TECH_WORDS = frozenset("spring cloud boot kafka edge branch".split())
+# Software vendor words with zero overlap with _FIRST_NAMES or _SURNAMES.
+_TECH_VENDOR_WORDS = frozenset("apache google".split())
+_MIXED_SURNAME_PART = re.compile(r"^(?:Mc|Mac|De|Di|La|Le)[A-Z][a-z]+$")
+_TECH_TOKEN_SPLIT = re.compile(r"[-'’]")
 _PROSE_LEADIN = frozenset(
     "hi dear thanks thank hello hey contact ask call email ping notify notified escalated from by to cc meeting review approved".split()
 )
@@ -166,6 +173,7 @@ def wordlist(resource: str) -> frozenset[str]:
 _FIRST_NAMES = wordlist("first_names.txt")
 _SURNAMES = wordlist("surnames.txt")
 _CODE_WORDS = wordlist("code_words.txt")
+_COMPUTING_NOUNS = (_NON_PERSON_NAME_WORDS | TEAM_NOUNS | _TRAILING_UI_FOLD) - _SURNAMES
 
 
 def _fold(word: str) -> str:
@@ -184,6 +192,46 @@ def _in_set(word: str, names: frozenset[str]) -> bool:
 
 def _common(word: str) -> bool:
     return _fold(word) in _CODE_WORDS
+
+
+def _is_tech_shape(tok: str) -> bool:
+    if any(c.isdigit() for c in tok):
+        return True
+    return not tok.isupper() and any(
+        any(c.isupper() for c in p[1:]) and _MIXED_SURNAME_PART.match(p) is None
+        for p in _TECH_TOKEN_SPLIT.split(tok)
+    )
+
+
+def _is_computing_noun(word: str) -> bool:
+    low, cn = _fold(word), _COMPUTING_NOUNS
+    return low not in _SURNAMES and (
+        low in cn
+        or (len(low) >= 5 and low.endswith("ies") and f"{low[:-3]}y" in cn)
+        or (len(low) >= 5 and low.endswith("es") and low[:-2] in cn)
+        or (len(low) >= 4 and low.endswith("s") and low[:-1] in cn)
+    )
+
+
+def _is_product_phrase(words: list[str], tokens: list[str] | None = None) -> bool:
+    if tokens and any(
+        _is_tech_shape(t)
+        and not any(
+            j != idx and (_in_set(o, _FIRST_NAMES) or _in_set(o, _SURNAMES))
+            for j, o in enumerate(tokens)
+        )
+        for idx, t in enumerate(tokens)
+    ):
+        return True
+    if _is_computing_noun(words[-1]):
+        return True
+    return all(
+        (low := _fold(w)) in _AMBIGUOUS_TECH_WORDS
+        or low in _TECH_VENDOR_WORDS
+        or (low in _CODE_WORDS and low not in _FIRST_NAMES)
+        or _is_computing_noun(w)
+        for w in words
+    )
 
 
 def _unicode_name(value: str) -> bool:
@@ -414,6 +462,12 @@ def _collect(
             stripped
         )  # name columns also hold JOHN SMITH and john smith
         named = key_info.is_named_col
+        if (
+            not named
+            and 1 <= len(words) <= 5
+            and _is_product_phrase(words, stripped.split())
+        ):
+            return
         unicode_name = (
             named
             and not stripped.isascii()
@@ -612,7 +666,14 @@ def _collect(
             i += 1  # "Thanks Maria Gonzalez": start the name at Maria
             continue
         end = _extend_span(text, words_m[j].end())
-        if not known_last and _common(first) or not known_first and _common(last_w):
+        if (
+            _is_product_phrase([m.group() for m in words_m[i : j + 1]])
+            or (not known_last and _common(first))
+            or (
+                not known_first
+                and (_common(last_w) or _fold(last_w) in _AMBIGUOUS_TECH_WORDS)
+            )
+        ):
             conf = 0.0
         elif (
             has_cue
