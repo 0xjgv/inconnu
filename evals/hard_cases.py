@@ -622,7 +622,8 @@ class HardGen:
     def pod_names(self, n: int) -> None:
         for i in range(n):
             app = self.r.choice(["worker", "redis", "billing", "frontend"])
-            pod = f"{app}-{self.s('456789bcdf', 10)}-{self.s('bcdfghjklmnpqrstvwxz2456789', 5)}"
+            replica = self.s("456789bcdf", self.r.randint(8, 10))
+            pod = f"{app}-{replica}-{self.s('bcdfghjklmnpqrstvwxz2456789', 5)}"
             template = self.r.choice(
                 ["token={v}", 'token="{v}"', f"service={app} token={{v}} region=west"]
             )
@@ -632,6 +633,8 @@ class HardGen:
                     ["metadata.name", "pod", "name", "podName", "involvedObject.name"]
                 )
                 self.add("neg:hard:pod-names", pod, key=key)
+            elif i % 4 == 0:
+                self.add("neg:hard:pod-names", f"kubectl logs {pod}")
             else:
                 status = self.r.choice(
                     ["1/1   Running", "0/1   Pending", "2/2   Running"]

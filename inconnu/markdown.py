@@ -14,8 +14,13 @@ HEADER_SPACES = re.compile(r"[ -]+")
 _HEADER_FORMAT = re.compile(r"(?<!\w)[`*_]+|[`*_]+(?!\w)")
 
 
-def _cells(line: str, *, borderless: bool = False) -> list[tuple[int, int]]:
-    pipes = [m.start() for m in PIPE.finditer(line) if m.lastgroup]
+def _cells(
+    line: str, *, borderless: bool = False, aligned: tuple[int, ...] = ()
+) -> list[tuple[int, int]]:
+    if aligned and all(line.startswith("|", i) for i in aligned):
+        pipes = list(aligned)
+    else:
+        pipes = [m.start() for m in PIPE.finditer(line) if m.lastgroup]
     if not pipes:
         return []
     start = 0 if borderless else len(line) - len(line.lstrip())
@@ -32,13 +37,16 @@ def find(text: str, _key: str | None):
     headers = []
     columns = []
     borderless = False
+    aligned = ()
     offset = 0
     for line in text.splitlines(keepends=True):
         if headers and not columns and SQL_DIVIDER.fullmatch(line.strip()):
             borderless = not line.lstrip().startswith("+")
+            aligned = tuple(i for i, char in enumerate(line) if char == "+")
             line = line.replace("+", "|")
-        cells = _cells(line, borderless=borderless)
+        cells = _cells(line, borderless=borderless, aligned=aligned)
         if not cells:
+            aligned = ()
             headers = []
             columns = []
             borderless = False
@@ -71,6 +79,7 @@ def find(text: str, _key: str | None):
                     detector = None
                 columns.append((key, detector))
         else:
+            aligned = ()
             borderless = False
             headers = [
                 HEADER_SPACES.sub(

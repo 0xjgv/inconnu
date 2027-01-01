@@ -68,6 +68,7 @@ def test_pgpassword_in_json():
 
 
 def test_pgpassword_in_shell_command():
+    assert redact("mypgPassword=hunter2")[0] == "mypgPassword=[SECRET:generic]"
     assert (
         redact("PGPASSWORD=hunter2 psql -h db.internal")[0]
         == "PGPASSWORD=[SECRET:generic] psql -h db.internal"

@@ -89,7 +89,9 @@ stdout and the error message never quotes the input, so a caller that forwards s
 A stdlib-only caller can run it as a subprocess: `subprocess.run(["inconnu", "--json"], input=json.dumps(result), capture_output=True, text=True)`.
 
 Text mode uses labels such as `Phone:` and `Passphrase:` as context. It also uses Markdown, psql and MySQL pipe table headers
-to redact phone, contact, and credential cells while preserving the table. Label short passphrases explicitly so
+to redact phone, contact, and credential cells while preserving the table. Use SQL tables with single-line cells.
+Multiline values can break column detection for that row and later rows. If a value contains a pipe and the column
+separators do not align with the divider, use JSON instead. Label short passphrases explicitly so
 the redactor can distinguish them from ordinary words.
 
 ## Use as middleware
@@ -127,7 +129,7 @@ setup for Claude Code and Codex.
 
 The entropy detector leaves alone UUIDs, git SHAs and other hex hashes (unless a secret-like key is next to them),
 digests (`sha256:`, `sha512-`), Go module checksums, data URIs, public SSH keys, public PEM blocks,
-Kubernetes pod names in cells and status rows, base64-encoded sentences, identifiers, paths, wheel tags,
+Kubernetes pod names outside secret contexts, base64-encoded sentences, identifiers, paths, wheel tags,
 and values under ID-like keys (`request_id`, `etag`, `checksum`). Company names are not redacted on purpose; names of
 companies that are also person names (Morgan Stanley) can be.
 

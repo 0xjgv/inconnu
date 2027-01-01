@@ -40,3 +40,15 @@ def test_mysql_bottom_border_ends_column_context():
 def test_mismatched_sql_divider_does_not_activate_column_context():
     text = "id | password\n---+---+---\n 1 | hunter2\n"
     assert redact(text) == (text, [])
+
+
+def test_aligned_sql_cells_can_contain_literal_pipes():
+    psql = " note | password\n------+-----------\n a|b  | hun|ter2x\n"
+    mysql = "| note | password  |\n+------+-----------+\n| a|b  | hun|ter2x |\n"
+    for text in (psql, mysql):
+        assert redact(text)[0] == text.replace("hun|ter2x", "[SECRET:generic]")
+
+
+def test_unaligned_sql_rows_still_use_pipe_separators():
+    text = " note | password\n------+----------\n 猫   | hunter2\n"
+    assert redact(text)[0] == text.replace("hunter2", "[SECRET:generic]")

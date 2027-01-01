@@ -8,7 +8,7 @@ from typing import NamedTuple
 CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
 KEYWORD = (
-    r"(?:aws[_-]?access[_-]?key[_-]?id|pgpassword|passphrase|passw(?:or)?d|passwd|pwd|pass|secret|token|api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key"
+    r"(?:aws[_-]?access[_-]?key[_-]?id|(?<![a-z0-9])pgpassword|passphrase|passw(?:or)?d|passwd|pwd|pass|secret|token|api[_-]?key|apikey|access[_-]?key|secret[_-]?key|private[_-]?key"
     r"|account[_-]?key|signing[_-]?key|encryption[_-]?key|master[_-]?key|auth[_-]?key|client[_-]?secret|credentials?"
     r"|session(?:[_-]?(?:id|key))?|cookie|signature)"
 )

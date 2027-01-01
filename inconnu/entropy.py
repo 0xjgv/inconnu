@@ -89,9 +89,8 @@ _HAS_DIGIT = re.compile(r"\d")
 _HAS_SYM = re.compile(r"[+/_-]")
 _OBJ_SUFFIX = re.compile(r"[A-Za-z0-9]{12,}")
 POD_NAME = re.compile(
-    r"[a-z0-9]+(?:-[a-z0-9]+)*-[456789bcdf]{10}-[bcdfghjklmnpqrstvwxz2456789]{5}"
+    r"[a-z0-9]+(?:-[a-z0-9]+)*-[456789bcdf]{8,10}-[bcdfghjklmnpqrstvwxz2456789]{5}"
 )
-_POD_COLUMNS = re.compile(r"[ \t]+[0-9]+/[0-9]+[ \t]+[A-Z][A-Za-z0-9:]*(?=\s|$)")
 # First base64 char of every 3-byte ASCII group (byte < 128 -> sextet 0..31).
 _B64_ASCII_LEAD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef")
 LETTER_RUN = re.compile(r"[A-Z]?[a-z]{2,}")
@@ -452,17 +451,8 @@ def confidence(
     ):
         return 0.0
 
-    if (
-        core_monocase
-        and _POD_COLUMNS.match(text, start + n)
-        and POD_NAME.fullmatch(token)
-        and not _is_near()
-    ):
-        i = start
-        while i and text[i - 1] in " \t":
-            i -= 1
-        if not i or text[i - 1] == "\n":
-            return 0.0
+    if core_monocase and "-" in token and POD_NAME.fullmatch(token) and not _is_near():
+        return 0.0
 
     named_key = _key_before(text, start) if start > 0 else None
     object_key = False
