@@ -31,6 +31,9 @@ FALSE_REDACTION_WEIGHT = 1  # One unnecessarily redacted negative row is the cos
 TIMING_LIMITS = {"batch": 1.15, "p99": 1.25}
 TIMING_PAIRS = 5
 
+# The gates compare with this detector. Update it after accepting a cost or banking a speedup.
+BASELINE = "ca2b0ce193c9cfec4964e9054524fb919ba5286b"
+
 ROOT = Path(__file__).resolve().parents[1]
 # Rows are measured with the working evaluator, even for --revision, so it must match Git.
 EVALUATOR = (
@@ -305,6 +308,7 @@ def evaluate(
     rows = history(text)
     digest = hashlib.sha256(corpus.read_bytes()).hexdigest()
     epoch = [row for row in rows if row["corpus"] == (dev_digest or digest)]
+    baseline = next((r for r in epoch if r["commit"] == BASELINE), (epoch or [None])[0])
     dirty = working and bool(
         git("status", "--porcelain", "--", "inconnu", "pyproject.toml")
     )
@@ -326,7 +330,7 @@ def evaluate(
     if mode == "holdout":
         # The baseline and parent must see the same fresh examples as the candidate.
         base_rev = (
-            epoch[0]["commit"] if epoch else prior["commit"] if prior else revision
+            baseline["commit"] if baseline else prior["commit"] if prior else revision
         )
         cache = {} if dirty else {revision: current}
         for rev in dict.fromkeys([base_rev, prior["commit"] if prior else base_rev]):
@@ -334,7 +338,7 @@ def evaluate(
                 cache[rev] = snapshot(corpus, rev)
         base, parent = cache[base_rev], cache[prior["commit"] if prior else base_rev]
     elif epoch:
-        base, parent = epoch[0], prior or epoch[0]
+        base, parent = baseline, prior or baseline
     else:
         base_rev = prior["commit"] if prior else revision
         base = snapshot(corpus, base_rev) if base_rev != revision or dirty else current

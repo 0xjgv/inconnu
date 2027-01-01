@@ -103,6 +103,43 @@ def test_epoch_remeasures_parent_and_keeps_failed_row_failed(tmp_path, monkeypat
     assert [r["commit"][0] for r in board.history(text)] == ["1", "3", "1", "2"]
 
 
+def test_gates_compare_with_the_chosen_baseline_row(tmp_path, monkeypatch):
+    first = {**sample(), "original": [9, 100]}
+    chosen = {**sample(), "commit": "2" * 40}
+    current = {**sample(), "commit": "3" * 40, "original": [2, 100]}
+    md = tmp_path / "score.md"
+    md.write_text(
+        "".join(
+            board.render(row, "old", board.gates(row, row, row))
+            for row in (first, chosen)
+        )
+    )
+    monkeypatch.setattr(board, "BOARD", md)
+    monkeypatch.setattr(board, "git", lambda *args: b"")
+    monkeypatch.setattr(board, "nearest", lambda *a, **kw: chosen)
+    monkeypatch.setattr(board, "snapshot", lambda *a, **kw: deepcopy(current))
+    timed = []
+
+    def paired_timing(corpus, revision, baseline, **kwargs):
+        timed.append(baseline)
+        return sample()["timing"]
+
+    monkeypatch.setattr(board, "paired_timing", paired_timing)
+    corpus = tmp_path / "dev"
+    corpus.write_text("epoch 1")
+
+    def score():
+        return board.evaluate(
+            "score", corpus, current["commit"], "Candidate", dev_digest="first"
+        )
+
+    monkeypatch.setattr(board, "BASELINE", chosen["commit"])
+    assert score() == 1
+    monkeypatch.setattr(board, "BASELINE", "4" * 40)  # no row in this epoch
+    assert score() == 0
+    assert timed == [chosen["commit"], first["commit"]]
+
+
 @pytest.mark.parametrize("revision", [None, "1" * 40])
 def test_append_refuses_uncommitted_evaluator(tmp_path, monkeypatch, revision):
     monkeypatch.setattr(board, "BOARD", tmp_path / "score.md")
