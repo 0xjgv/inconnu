@@ -173,3 +173,10 @@ def test_full_name_before_a_computing_noun_is_redacted(text, key):
 @pytest.mark.parametrize("text", ["Spring Cloud Gateway", "Travis Build Server"])
 def test_product_before_a_computing_noun_stays_visible(text, key):
     assert redact(text, key=key) == (text, [])
+
+
+@pytest.mark.parametrize(
+    "name", ["Smith,John", "John.Smith", "Lee,David Server", "John.Smith Server"]
+)
+def test_unspaced_names_are_redacted_in_a_name_column(name):
+    assert redact(name, key="name")[0] == "[PERSON]"
