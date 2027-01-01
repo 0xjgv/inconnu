@@ -27,6 +27,9 @@ def test_kubectl_rows_and_adjacent_secret():
     [
         f"token={POD} 1/1 Running",
         f"--token {POD}",
+        f"Authorization: {POD}",
+        f"PHPSESSID={POD}",
+        f"connect.sid={POD}",
     ],
 )
 def test_secret_context_still_redacts_pod_shaped_tokens(text):

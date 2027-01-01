@@ -451,10 +451,16 @@ def confidence(
     ):
         return 0.0
 
-    if core_monocase and "-" in token and POD_NAME.fullmatch(token) and not _is_near():
+    named_key = _key_before(text, start) if start > 0 else None
+    if (
+        core_monocase
+        and "-" in token
+        and POD_NAME.fullmatch(token)
+        and not _is_near()
+        and not secret_key(named_key)
+    ):
         return 0.0
 
-    named_key = _key_before(text, start) if start > 0 else None
     object_key = False
     if ki.object_prefix is not None:
         object_key = True
