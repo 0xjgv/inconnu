@@ -111,10 +111,11 @@ def test_unseen_names_are_in_no_word_list_or_other_corpus(runs):
         texts = {row["text"] for row in runs[0][cat]}
         assert len(texts) >= 50
         assert not texts & known
+    known_text = "\n".join(known)
     for row in runs[0]["pos:hard:unseen-non-english-names"]:
         span = row["spans"][0]
         name = row["text"][span["start"] : span["end"]]
-        assert name not in known
+        assert name not in known_text
         assert name[0] not in person._ZH_SURNAMES | person._KO_SURNAMES
         assert name[:2] not in (
             person._ZH_COMPOUND_SURNAMES
