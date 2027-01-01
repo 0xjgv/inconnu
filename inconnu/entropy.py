@@ -102,6 +102,11 @@ GO_SUM = re.compile(
 NOT_SECRET_BEFORE = re.compile(
     r"(?:base64,|(?:sha(?:1|224|256|384|512)|md5)[-:=]|ssh-(?:rsa|ed25519|dss) |ecdsa-sha2-nistp\d+ )$"
 )
+PUBLIC_PEM = re.compile(
+    r"-----BEGIN (CERTIFICATE|PUBLIC KEY)-----\r?\n"
+    r"((?:[A-Za-z0-9+/]+={0,2}\r?\n)+)"
+    r"-----END \1-----"
+)
 NEAR_SECRET = re.compile(
     rf"(?:{KEYWORD}|api[ _-]?key|access[ _-]?key|private[ _-]?key)s?(?:\W{{1,4}}(?:is|was|of|for)\b)?\W{{0,8}}$"
 )
@@ -533,6 +538,13 @@ def _merge_high_covered(
     return merged
 
 
+def _public_tokens(text: str) -> set[int]:
+    starts = {m.start(1) for m in GO_SUM.finditer(text)}
+    for block in PUBLIC_PEM.finditer(text):
+        starts.update(m.start() for m in _LONG_TOKEN.finditer(text, *block.span(2)))
+    return starts
+
+
 def _collect(
     text: str,
     lower: str,
@@ -571,9 +583,9 @@ def _collect(
         or _HAS_DIGIT.search(text) is not None
     ):
         cov_i = 0
-        checksums = (
-            {m.start(1) for m in GO_SUM.finditer(text)}
-            if "h1:" in text and not key_info.is_secret
+        public_tokens = (
+            _public_tokens(text)
+            if not key_info.is_secret and ("h1:" in text or "-----BEGIN " in text)
             else ()
         )
         for m in _LONG_TOKEN.finditer(text):
@@ -612,7 +624,7 @@ def _collect(
                     )
                 ):
                     continue
-            if start in checksums:
+            if start in public_tokens:
                 continue
             conf = confidence(token, text, start, key, key_info, lower)
             if conf:
