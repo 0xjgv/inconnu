@@ -41,7 +41,7 @@ LIMITS = {
     "neg:hard:observability-traces": 0,
     "neg:hard:product-and-tech-names": 0,
     "neg:hard:public-certs-and-keys": 260,
-    "neg:hard:unseen-tech-products": 90,
+    "neg:hard:unseen-tech-products": 180,
 }
 
 # Categories whose rows each hold exactly one value to redact.

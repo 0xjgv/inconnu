@@ -160,9 +160,10 @@ _SURNAME_PREFIX = re.compile(
     r"^(?:Mc|Mac|De|Di|La|Le|Van|Von|Fitz|Du|St|O|Al|El|Ben)[A-Z][a-z]+(?:[A-Z][a-z]+)*$"
 )
 _CAP_PART = re.compile(r"[A-Z][a-z]+")
+_DIGIT_OR_ACRONYM = re.compile(r"\d|[A-Z]{2}")
 _TECH_TOKEN_SPLIT = re.compile(r"[-'’.]")
 _DEGREES = frozenset(
-    "PhD DPhil MPhil EdD PsyD PharmD DSc MSc BSc MEng BEng MRes".split()
+    "PhD DPhil MPhil EdD MEd BEd PsyD PharmD DSc MSc BSc MEng BEng CEng BTech MTech MRes".split()
 )
 _PROSE_LEADIN = frozenset(
     "hi dear thanks thank hello hey contact ask call email ping notify notified escalated from by to cc meeting review approved".split()
@@ -216,6 +217,12 @@ def _is_tech_shape(tok: str) -> bool:
     )
 
 
+def _has_tech_shapes(tokens: list[str]) -> bool:
+    """One mixed-case word can be a given name (AbdulRehman, JiHoon), so it takes a digit, an acronym or a second."""
+    shaped = [t for t in tokens if _is_tech_shape(t)]
+    return len(shaped) >= 2 or any(_DIGIT_OR_ACRONYM.search(t) for t in shaped)
+
+
 def _has_name_evidence(tok: str) -> bool:
     c = tok.strip(",.;:()\"'’")
     if _in_set(c, _FIRST_NAMES) or _in_set(c, _SURNAMES) or _is_mixed_surname(c):
@@ -247,7 +254,7 @@ def _is_product_phrase(words: list[str], tokens: list[str] | None = None) -> boo
         # "NWOSU,Chinedu" and "Mensah, PhD": commas order people, not product names.
         and not any("," in t or ";" in t for t in tokens)
         # A later mixed-case token can be a qualification: "Kwame Mensah MEd".
-        and any(_is_tech_shape(t) for t in tokens[:2])
+        and _has_tech_shapes(tokens[:2])
         and not any(_has_name_evidence(t) for t in (*tokens, *words))
     ):
         return True
