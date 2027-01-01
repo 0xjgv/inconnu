@@ -44,6 +44,13 @@ LIMITS = {
     "neg:hard:unseen-tech-products": 90,
 }
 
+# Categories whose rows each hold exactly one value to redact.
+ONE_SPAN = {
+    "pos:hard:dotted-phones",
+    "pos:hard:people-with-tech-names",
+    "pos:hard:unseen-non-english-names",
+}
+
 
 @pytest.fixture(scope="module")
 def runs():
@@ -67,6 +74,8 @@ def test_category_stays_within_its_limit(runs, category):
     count = runs[1][category]
     assert count["rows"] == 600
     if category.startswith("pos:"):
+        if category in ONE_SPAN:
+            assert count["gold"] == 600
         assert count["gold"] >= 600
         assert count["leaks"] <= LIMITS[category]
     else:

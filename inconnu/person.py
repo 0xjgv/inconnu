@@ -160,7 +160,7 @@ _SURNAME_PREFIX = re.compile(
     r"^(?:Mc|Mac|De|Di|La|Le|Van|Von|Fitz|Du|St|O|Al|El|Ben)[A-Z][a-z]+(?:[A-Z][a-z]+)*$"
 )
 _CAP_PART = re.compile(r"[A-Z][a-z]+")
-_TECH_TOKEN_SPLIT = re.compile(r"[-'’]")
+_TECH_TOKEN_SPLIT = re.compile(r"[-'’.,]")
 _PROSE_LEADIN = frozenset(
     "hi dear thanks thank hello hey contact ask call email ping notify notified escalated from by to cc meeting review approved".split()
 )
