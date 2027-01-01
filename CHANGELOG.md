@@ -21,6 +21,7 @@ Added
   `Mc`/`De` surnames, international titles, post-nominals and Dutch particles.
 - Explicit `tel:` links (regardless of numbering plan) and `00`-prefixed international phone numbers with separators (`00 33 1 42 68 75 11`).
 - Payment card numbers separated by dots in standard PAN group widths (`4383.6803.6792.4147`).
+- Non-Latin person names in Chinese, Japanese, Korean, Cyrillic, Arabic and Greek prose and `name` columns (using labels, titles/honorifics, Cyrillic patronymics, or human-action verbs while keeping ordinary words and sentences visible).
 
 Changed
 - In free text, `example.com`, `example.net` and `example.org` emails and RFC 5737 addresses stay visible next to words
