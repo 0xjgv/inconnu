@@ -160,7 +160,10 @@ _SURNAME_PREFIX = re.compile(
     r"^(?:Mc|Mac|De|Di|La|Le|Van|Von|Fitz|Du|St|O|Al|El|Ben)[A-Z][a-z]+(?:[A-Z][a-z]+)*$"
 )
 _CAP_PART = re.compile(r"[A-Z][a-z]+")
-_TECH_TOKEN_SPLIT = re.compile(r"[-'’.,]")
+_TECH_TOKEN_SPLIT = re.compile(r"[-'’.]")
+_DEGREES = frozenset(
+    "PhD DPhil MPhil EdD PsyD PharmD DSc MSc BSc MEng BEng MRes".split()
+)
 _PROSE_LEADIN = frozenset(
     "hi dear thanks thank hello hey contact ask call email ping notify notified escalated from by to cc meeting review approved".split()
 )
@@ -209,6 +212,7 @@ def _is_tech_shape(tok: str) -> bool:
     return not tok.isupper() and any(
         any(c.isupper() for c in p[1:]) and not _is_mixed_surname(p)
         for p in _TECH_TOKEN_SPLIT.split(tok)
+        if p.strip("()") not in _DEGREES
     )
 
 
@@ -240,6 +244,8 @@ def _is_product_phrase(words: list[str], tokens: list[str] | None = None) -> boo
     if (
         tokens
         and len(tokens) <= 5
+        # "NWOSU,Chinedu" and "Mensah, PhD": commas order people, not product names.
+        and not any("," in t or ";" in t for t in tokens)
         and any(_is_tech_shape(t) for t in tokens)
         and not any(_has_name_evidence(t) for t in (*tokens, *words))
     ):
