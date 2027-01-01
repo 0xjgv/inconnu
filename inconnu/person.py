@@ -245,7 +245,13 @@ def _is_product_phrase(words: list[str], tokens: list[str] | None = None) -> boo
     ):
         return True
     if _is_computing_noun(words[-1]):
-        return True
+        # "John Smith Server" holds a full name; "Logan Server" does not.
+        return not any(
+            _in_set(a, _FIRST_NAMES)
+            and _in_set(b, _SURNAMES)
+            and not {_fold(a), _fold(b)} & _AMBIGUOUS_TECH_WORDS
+            for a, b in zip(words[:-1], words[1:-1])
+        )
     return all(
         (low := _fold(w)) in _AMBIGUOUS_TECH_WORDS
         or low in _TECH_VENDOR_WORDS
@@ -759,6 +765,7 @@ _ZH_NON_NAMES = frozenset(
     "北京 上海 广州 深圳 成都 重庆 杭州 南京 西安 天津 长沙 青岛 宁波 无锡 "
     "合肥 昆明 大连 福州 厦门 济南 温州 太原 南昌 贵阳 南宁 香港 澳门 台湾".split()
 )
+_ZH_WEEKDAY = re.compile(r"周[一二三四五六日天几][早晚上下前后内起]?")
 _ZH_BAD_PRE = "这位|那位|一位|各位|某位|请通知|通知|联系|感谢|关于|请问|请找|请向|请给"
 _ZH_PRE = "由|请|让|叫|找|向|给|通知|联系|感谢|关于|今天|昨天|刚才|随后"
 _ZH_VERBS = (
@@ -905,6 +912,8 @@ def _cased_pats(w: str, lb: str, tt: str, vb: str, fl: str = "") -> tuple[str, .
 
 def _is_cjk_name(name: str, req_sur: bool = False) -> bool:
     if name in _ZH_NON_NAMES or name in _JA_NON_NAMES or name.endswith(_CJK_ORG_SUFFIX):
+        return False
+    if _ZH_WEEKDAY.fullmatch(name):
         return False
     if "的" in name or (name[-1] == "刚" and name[:-1] in _ZH_NON_NAMES):
         return False

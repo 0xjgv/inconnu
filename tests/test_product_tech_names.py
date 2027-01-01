@@ -241,3 +241,11 @@ def test_product_and_tech_names_hard_cases_seeds_1_to_10():
         assert agg[cat]["leaks"] <= limit, cat
     for cat, limit in base_fp.items():
         assert agg[cat]["fp"] <= limit, cat
+
+
+@pytest.mark.parametrize("key", [None, "name"])
+@pytest.mark.parametrize(
+    "text", ["John Smith Server", "Mary Jones Reports", "Jordan Scott Pipeline"]
+)
+def test_full_name_before_a_computing_noun_is_redacted(text, key):
+    assert redact(text, key=key)[0] == "[PERSON]"
