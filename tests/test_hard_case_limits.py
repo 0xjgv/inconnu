@@ -54,7 +54,7 @@ def runs():
         for row in records:
             rows[row["category"]].append(row)
         for cat, st in hard_cases.evaluate(records)["categories"].items():
-            counts[cat].update({k: st[k] for k in ("leaks", "fp", "rows")})
+            counts[cat].update({k: st[k] for k in ("leaks", "fp", "rows", "gold")})
     return rows, counts
 
 
@@ -66,7 +66,11 @@ def test_every_category_has_a_limit(runs):
 def test_category_stays_within_its_limit(runs, category):
     count = runs[1][category]
     assert count["rows"] == 600
-    assert count["leaks" if category.startswith("pos:") else "fp"] <= LIMITS[category]
+    if category.startswith("pos:"):
+        assert count["gold"] >= 600
+        assert count["leaks"] <= LIMITS[category]
+    else:
+        assert count["fp"] <= LIMITS[category]
 
 
 def test_unseen_products_are_in_no_word_list(runs):
@@ -75,6 +79,13 @@ def test_unseen_products_are_in_no_word_list(runs):
         | person._AMBIGUOUS_TECH_WORDS
         | person._TECH_VENDOR_WORDS
     )
+    people = {row["text"] for row in runs[0]["pos:hard:people-with-tech-names"]}
+    unlisted = [
+        t
+        for t in people
+        if not {w.lower() for w in re.findall(r"[A-Za-z]+", t)} & listed
+    ]
+    assert len(unlisted) >= 50
     texts = {row["text"] for row in runs[0]["neg:hard:unseen-tech-products"]}
     assert len(texts) >= 50
     for text in texts:

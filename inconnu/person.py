@@ -160,9 +160,9 @@ _SURNAME_PREFIX = re.compile(
     r"^(?:Mc|Mac|De|Di|La|Le|Van|Von|Fitz|Du|St|O|Al|El|Ben)[A-Z][a-z]+(?:[A-Z][a-z]+)*$"
 )
 _CAP_PART = re.compile(r"[A-Z][a-z]+")
-_TECH_TOKEN_SPLIT = re.compile(r"[-'’.,]")
+_TECH_TOKEN_SPLIT = re.compile(r"[-'’]")
 _PROSE_LEADIN = frozenset(
-    "hi dear thanks thank hello hey contact ask call email ping notify notified escalated from by to cc meeting review approved deploy".split()
+    "hi dear thanks thank hello hey contact ask call email ping notify notified escalated from by to cc meeting review approved".split()
 )
 # code_words.txt: lowercase words frequent in real source code (else, will, case, mark), counted over the dev
 # environment's site-packages, not the eval data. A name that is also such a word needs a known, uncommon partner.
@@ -241,7 +241,7 @@ def _is_product_phrase(words: list[str], tokens: list[str] | None = None) -> boo
         tokens
         and len(tokens) <= 5
         and any(_is_tech_shape(t) for t in tokens)
-        and not any(_has_name_evidence(t) for t in tokens)
+        and not any(_has_name_evidence(t) for t in (*tokens, *words))
     ):
         return True
     if _is_computing_noun(words[-1]):
@@ -761,7 +761,7 @@ _ZH_NON_NAMES = frozenset(
     "合肥 昆明 大连 福州 厦门 济南 温州 太原 南昌 贵阳 南宁 香港 澳门 台湾".split()
 )
 _ZH_WEEKDAY = re.compile(
-    r"周[一二三四五六日天几][早晚上下前后内起会再要将才就也都需应能可]?"
+    r"周[一二三四五六日天几][早晚上下前后内起会再要将才就也都需应能可刚先]?"
 )
 _ZH_BAD_PRE = "这位|那位|一位|各位|某位|请通知|通知|联系|感谢|关于|请问|请找|请向|请给"
 _ZH_PRE = "由|请|让|叫|找|向|给|通知|联系|感谢|关于|今天|昨天|刚才|随后"
