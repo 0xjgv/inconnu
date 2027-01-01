@@ -246,7 +246,8 @@ def _is_product_phrase(words: list[str], tokens: list[str] | None = None) -> boo
         and len(tokens) <= 5
         # "NWOSU,Chinedu" and "Mensah, PhD": commas order people, not product names.
         and not any("," in t or ";" in t for t in tokens)
-        and any(_is_tech_shape(t) for t in tokens)
+        # A later mixed-case token can be a qualification: "Kwame Mensah MEd".
+        and any(_is_tech_shape(t) for t in tokens[:2])
         and not any(_has_name_evidence(t) for t in (*tokens, *words))
     ):
         return True

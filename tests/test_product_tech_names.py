@@ -190,6 +190,8 @@ def test_product_before_a_computing_noun_stays_visible(text, key):
         "NWOSU,Chinedu Obinna",
         "Kwame Mensah, PhD",
         "Chinedu Okafor MSc",
+        "Kwame Mensah MEd",
+        "Kwame Mensah BSc(Hons)",
         "Иванов,Иван Иванович",
         "John.SMITH",
         "Lee,JoAnn",
