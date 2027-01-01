@@ -157,7 +157,7 @@ _AMBIGUOUS_TECH_WORDS = frozenset("spring cloud boot kafka edge branch".split())
 # Software vendor words with zero overlap with _FIRST_NAMES or _SURNAMES.
 _TECH_VENDOR_WORDS = frozenset("apache google".split())
 _SURNAME_PREFIX = re.compile(
-    r"^(?:Mc|Mac|De|Di|La|Le|Van|Von|Fitz|Du|St|O|Al|El|Ben)[A-Z][a-z]+(?:[A-Z][a-z]+)*$"
+    r"^(?:Mc|Mac|De|Di|La|Le|Van|Von|Fitz|Du|St|O|Al|El|Ben|N|D)[A-Z][a-z]+(?:[A-Z][a-z]+)*$|^(?:Mc|Mac|Van|Von|De|Di|Du|La|Le|Fitz)[A-Z]{3,}$"
 )
 _CAP_PART = re.compile(r"[A-Z][a-z]+")
 _DIGIT_OR_ACRONYM = re.compile(r"\d|[A-Z]{2}")
