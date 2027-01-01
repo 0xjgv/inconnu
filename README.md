@@ -114,7 +114,7 @@ setup for Claude Code and Codex.
 | Placeholder | Detects |
 |---|---|
 | `[EMAIL]` | email addresses |
-| `[PHONE]` | phone numbers: international (+ or 00), or national formats valid for the US and 15 other regions |
+| `[PHONE]` | phone numbers: international (`+` or `00`), `tel:` links, or national formats valid for the US and 15 other regions |
 | `[IBAN]` | IBANs that pass mod-97 |
 | `[CARD]` | payment card numbers that pass Luhn with a known issuer prefix; in a card-named column, any Luhn-valid number |
 | `[SSN]` | US Social Security numbers |
@@ -137,7 +137,9 @@ passes Luhn, a name with an unknown first name) are redacted too.
 Details that are easy to miss:
 
 - **Email:** Unicode and punycode domains are detected, including inside text without spaces.
-- **Cards:** digit groups can be separated by Unicode horizontal spaces.
+- **Cards:** digit groups can be separated by spaces, hyphens, dots (`4111.1111.1111.1111`), or Unicode horizontal spaces.
+- **Phones:** explicit `tel:` links and `00`-prefixed numbers with separators (`00 33 1 42 68 75 11`) are redacted. Without a phone key or label, single-dot decimal numbers (coordinates, amounts, floats) and CalVer/build strings (`2024.11.25.1145`) stay visible while dotted phone formats (`415.823.5025`, `01.42.68.75.11`, `030.1234.5678`, `030.12345678`) are redacted.
+- **Person names:** software product and technical names (such as `Spring Boot`, `Google Cloud`, and CamelCase or technical labels in a generic `name` column) stay visible, while people whose first name or surname is also a product word are still redacted.
 - **IPv4:** a four-part version number such as `4.12.3.8` looks the same as an address, so it is redacted.
 - **Documentation values:** in free text, `example.com`, `example.net` and `example.org` emails and RFC 5737 addresses
   (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`) stay visible next to words such as "example" or "documentation". They are

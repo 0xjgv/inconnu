@@ -561,6 +561,230 @@ class HardGen:
                 tok = self.s(B62, 16)
                 self.add_sub(cat, "AWS_ACCESS_KEY_ID={v}", tok, "SECRET", "generic")
 
+    def dotted_phones(self, n: int) -> None:
+        cat = "pos:hard:dotted-phones"
+        us_areas = ("206", "212", "305", "312", "404", "415", "512", "617", "650")
+        for _ in range(n):
+            case = self.r.randrange(8)
+            if case == 0:
+                ac = self.r.choice(us_areas)
+                exch = (
+                    f"{self.r.randint(2, 9)}{self.r.choice('023456789')}"
+                    f"{self.r.randint(2, 9)}"
+                )
+                num = f"{ac}.{exch}.{self.r.randint(1000, 9999)}"
+                self.add_sub(cat, "Support desk {v} (US).", num, "PHONE")
+            elif case == 1:
+                p1 = self.r.choice((1, 2, 3, 4, 6, 7))
+                num = (
+                    f"0{p1}.{self.r.randint(10, 99)}.{self.r.randint(10, 99)}"
+                    f".{self.r.randint(10, 99)}.{self.r.randint(10, 99)}"
+                )
+                self.add_sub(cat, "Standard FR {v}.", num, "PHONE")
+            elif case == 2:
+                num = f"030.{self.r.randint(2000, 8999)}.{self.r.randint(1000, 9999)}"
+                self.add_sub(cat, "Berlin line {v}.", num, "PHONE")
+            elif case == 3:
+                num = f"030.{self.r.randint(20000000, 89999999)}"
+                self.add_sub(cat, "Berlin direct {v}.", num, "PHONE")
+            elif case == 4:
+                num = f"020.7946.{self.r.randint(1000, 9999)}"
+                self.add_sub(cat, "London line {v}.", num, "PHONE")
+            elif case == 5:
+                num = (
+                    f"044.{self.r.randint(200, 899)}.{self.r.randint(10, 99)}"
+                    f".{self.r.randint(10, 99)}"
+                )
+                self.add_sub(cat, "Zurich line {v}.", num, "PHONE")
+            elif case == 6:
+                num = self.r.choice(
+                    [
+                        f"030.{self.r.randint(20000000, 89999999)}",
+                        f"{self.r.randint(200, 899)}.{self.r.randint(1000, 9999)}",
+                        f"98201.{self.r.randint(10000, 99999)}",
+                    ]
+                )
+                label = self.r.choice(["phone: ", "tel:"])
+                self.add_sub(cat, f"Reach {label}{{v}} today.", num, "PHONE")
+            else:
+                num = self.r.choice(
+                    [
+                        f"347.{self.r.randint(100, 999)}.{self.r.randint(1000, 9999)}",
+                        f"612.{self.r.randint(100, 999)}.{self.r.randint(100, 999)}",
+                        f"11.9{self.r.randint(1000, 9999)}.{self.r.randint(1000, 9999)}",
+                    ]
+                )
+                self.add_sub(cat, "Regional mobile {v}.", num, "PHONE")
+
+    def decimals_and_calver(self, n: int) -> None:
+        cat = "neg:hard:decimals-and-calver"
+        for _ in range(n):
+            case = self.r.randrange(6)
+            if case == 0:
+                lat = f"{self.r.uniform(25.0, 59.9):.6f}"
+                self.add(cat, f"lat={lat}")
+            elif case == 1:
+                amt = f"{self.r.randint(10000, 99999)}.{self.r.randint(0, 99):02d}"
+                self.add(cat, amt, key="amount")
+            elif case == 2:
+                ms = f"{self.r.uniform(10.0, 999.9):.6f}"
+                self.add(cat, f"avg_latency_ms={ms}")
+            elif case == 3:
+                calver = (
+                    f"{self.r.randint(2020, 2027)}.{self.r.randint(1, 12):02d}"
+                    f".{self.r.randint(1, 28):02d}.{self.r.randint(100, 9999)}"
+                )
+                self.add(cat, f"release {calver}")
+            elif case == 4:
+                bld = (
+                    f"{self.r.randint(10, 99)}.{self.r.randint(1, 20)}"
+                    f".{self.r.randint(10, 99)}.{self.r.randint(1000, 9999)}"
+                )
+                self.add(cat, f"build {bld}")
+            else:
+                dotted_id = (
+                    f"{self.r.randint(300, 899)}.{self.r.randint(100, 999)}"
+                    f".{self.r.randint(100, 999)}.{self.r.randint(100, 999)}"
+                )
+                self.add(cat, f"partition {dotted_id}")
+
+    def people_with_tech_names(self, n: int) -> None:
+        cat = "pos:hard:people-with-tech-names"
+        pool = [
+            ("Spring Chen", "Assigned to {v} yesterday.", None),
+            ("Spring Alvarez", "{v}", "name"),
+            ("Spring Kowalski", "Reviewed by {v} on Monday.", None),
+            ("Spring Nakamura", "{v} approved the request.", None),
+            ("Spring Patel", "{v}", "name"),
+            ("Ruby Vargas", "Assigned to {v} yesterday.", None),
+            ("Ruby Lindqvist", "{v}", "name"),
+            ("Ruby Okafor", "Assigned to {v} yesterday.", None),
+            ("Ruby Moretti", "Contact {v} for details.", None),
+            ("Ruby Novak", "{v}", "name"),
+            ("Amber Sato", "Reviewed by {v} today.", None),
+            ("Amber Dubois", "{v}", "name"),
+            ("Amber Richter", "{v} opened the ticket.", None),
+            ("Crystal Murphy", "Assigned to {v} today.", None),
+            ("Crystal Jensen", "{v}", "name"),
+            ("Crystal Weber", "{v} fixed the bug.", None),
+            ("Grace Silva", "Contact {v} for access.", None),
+            ("Grace Becker", "{v}", "name"),
+            ("Grace Schulz", "{v} signed off.", None),
+            ("Jade Hoffmann", "Reviewed by {v} today.", None),
+            ("Jade Wagner", "{v}", "name"),
+            ("Iris Fischer", "{v} submitted the report.", None),
+            ("Pearl Meyer", "{v}", "name"),
+            ("Rose Klein", "Assigned to {v} on Tuesday.", None),
+            ("Ivy Bauer", "{v}", "name"),
+            ("Travis Novak", "Reviewed by {v} today.", None),
+            ("Travis Kowalski", "{v}", "name"),
+            ("Travis Patel", "{v} closed the issue.", None),
+            ("Maria Lindqvist", "Contact {v} for review.", None),
+            ("Maria Okafor", "{v}", "name"),
+            ("Alice Cloud", "Assigned to {v} yesterday.", None),
+            ("Michael Cloud", "{v}", "name"),
+            ("Elena Cloud", "{v} approved the change.", None),
+            ("David Spring", "Reviewed by {v} today.", None),
+            ("Hannah Spring", "{v}", "name"),
+            ("Thomas Ruby", "Contact {v} for help.", None),
+            ("Claire Ruby", "{v}", "name"),
+            ("Hannah Swift", "{v} fixed the outage.", None),
+            ("Daniel Swift", "{v}", "name"),
+            ("Peter Rust", "Assigned to {v} today.", None),
+            ("Laura Rust", "{v}", "name"),
+            ("Sarah Branch", "Reviewed by {v} today.", None),
+            ("Kevin Branch", "{v}", "name"),
+            ("David Edge", "{v} merged the PR.", None),
+            ("Emily Edge", "{v}", "name"),
+            ("Claire Beam", "Contact {v} today.", None),
+            ("Samuel Beam", "{v}", "name"),
+            ("Sarah Boot", "{v} reported the bug.", None),
+            ("Nadia Boot", "{v}", "name"),
+            ("Martin Kafka", "Reviewed by {v} today.", None),
+            ("Omar Kafka", "{v}", "name"),
+            ("John Docker", "Assigned to {v} today.", None),
+            ("Priya Docker", "{v}", "name"),
+            ("Elena Spark", "{v} confirmed the fix.", None),
+            ("Lucas Spark", "{v}", "name"),
+            ("Rachel Link", "Contact {v} for access.", None),
+            ("Robert Jenkins", "{v}", "name"),
+            ("Daniel Slack", "Reviewed by {v} today.", None),
+            ("Kevin Packer", "{v}", "name"),
+            ("Lisa Apple", "{v} escalated the case.", None),
+        ]
+        for i in range(n):
+            name, tmpl, key = pool[i % len(pool)]
+            self.add_sub(cat, tmpl, name, "PERSON", key=key)
+
+    def unseen_tech_products(self, n: int) -> None:
+        cat = "neg:hard:unseen-tech-products"
+        # Shares no string with existing evals/ or with any wordlist added in person.py.
+        pool = [
+            ("JetBrains PyCharm", "name"),
+            ("WebStorm PhpStorm", "name"),
+            ("TeamCity YouTrack", "name"),
+            ("OpenShift Kubelet", "name"),
+            ("TailScale Headscale", "name"),
+            ("RedPanda Debezium", "name"),
+            ("FluentBit Cribl", "name"),
+            ("CertManager Velero", "name"),
+            ("AlertManager Thanos", "name"),
+            ("PineCone Qdrant", "name"),
+            ("MeiliSearch TypeSense", "name"),
+            ("TimescaleDB Hypertable", "name"),
+            ("CockroachDB Raft", "name"),
+            ("YugabyteDB Spanner", "name"),
+            ("SurrealDB SurrealQL", "name"),
+            ("InfluxDB Telegraf", "name"),
+            ("PocketBase AppWrite", "name"),
+            ("LaunchDarkly Statsig", "name"),
+            ("PagerDuty OpsGenie", "name"),
+            ("NewRelic DynaTrace", "name"),
+            ("AppDynamics Honeycomb", "name"),
+            ("ChronoSphere VictoriaMetrics", "name"),
+            ("CodeBuild CodeDeploy", "name"),
+            ("StepFunctions EventBridge", "name"),
+            ("SageMaker QuickSight", "name"),
+            ("CloudFront CloudTrail", "name"),
+            ("ElastiCache AppRunner", "name"),
+            ("LightSail Route53", "name"),
+            ("PostHog RudderStack", "name"),
+            ("AirByte FiveTran", "name"),
+            ("LangGraph LlamaIndex", "name"),
+            ("ChromaDB Weaviate", "name"),
+            ("BentoML RayServe", "name"),
+            ("ClearML Kubeflow", "name"),
+            ("BullMQ Taskiq", "name"),
+            ("ZeroMQ ActiveMQ", "name"),
+            ("SeaweedFS JuiceFS", "name"),
+            ("GlusterFS CephFS", "name"),
+            ("DuckDB LibSQL", "name"),
+            ("TypeORM MikroORM", "name"),
+            ("SqlAlchemy SqlModel", "name"),
+            ("SolidStart LiveView", "name"),
+            ("KeyCloak WorkOS", "name"),
+            ("WireGuard ZeroTier", "name"),
+            ("Kestrel Aggregator", "name"),
+            ("Zephyr Serializer", "name"),
+            ("Boreal Telemetry", "name"),
+            ("Vortex Allocator", "name"),
+            ("Cobalt Emulator", "name"),
+            ("Osprey Simulator", "name"),
+            ("Tundra Tokenizer", "name"),
+            ("Mirage Classifier", "name"),
+            ("Cinder Coordinator", "name"),
+            ("Raptor Replicator", "name"),
+            ("Using Victor Engines in prod.", None),
+            ("Using Arthur Pipelines today.", None),
+            ("Using Felix Gateways here.", None),
+            ("Using Oscar Clusters daily.", None),
+            ("Using Oliver Reports weekly.", None),
+            ("Using Elena Templates here.", None),
+        ]
+        for i in range(n):
+            text, key = pool[i % len(pool)]
+            self.add(cat, text, key=key)
+
 
 def build(seed: int = 1, per_category: int = 60) -> list[dict]:
     g = HardGen(seed)
@@ -585,6 +809,10 @@ def build(seed: int = 1, per_category: int = 60) -> list[dict]:
     g.unicode_emails(per_category)
     g.unicode_spaced_cards(per_category)
     g.labeled_values(per_category)
+    g.dotted_phones(per_category)
+    g.decimals_and_calver(per_category)
+    g.people_with_tech_names(per_category)
+    g.unseen_tech_products(per_category)
     return g.records
 
 

@@ -102,7 +102,7 @@ _PHONE_HINT = re.compile(r"phone|mobile|cell|tel|fax|msisdn")
 _LABELED_PHONE_BODY = (
     r"(?:"
     r"(?:\+|00-?)?(?:\([0-9]{1,5}\)-?[0-9]{1,12}|[0-9]{1,5}(?:\([0-9]{1,5}\)-?[0-9]{1,12})?)(?:-(?:\([0-9]{1,5}\)|[0-9]{1,12})){1,6}"
-    r"|(?:\+|00\.?)?(?:\([0-9]{1,5}\)\.?[0-9]{1,12}|[0-9]{1,5})(?:\.(?:\([0-9]{1,5}\)|[0-9]{1,12})){2,6}"
+    r"|(?:\+|00\.?)?(?:\([0-9]{1,5}\)\.?[0-9]{1,12}|[0-9]{1,5})(?:\.(?:\([0-9]{1,5}\)|[0-9]{1,12})){1,6}"
     r"|(?:\+|00 ?)?(?:\([0-9]{1,5}\)[0-9]{0,12}|[0-9]{1,5})(?: (?:\([0-9]{1,5}\)[0-9]{0,12}|[0-9]{1,12})){1,6}(?:-[0-9]{1,12}){0,5}"
     r"|\+?[0-9]{7,15}"
     r")"
@@ -169,6 +169,20 @@ def _has_doc_context(text: str, start: int, end: int) -> bool:
         _DOC_BEFORE.search(text, max(0, start - 48), start)
         or _DOC_AFTER.match(text, end, min(len(text), end + 48))
     )
+
+
+_NON_ZERO_DOTTED_SHAPES = frozenset(
+    {
+        (3, 3, 4),  # US 415.823.5025, IT mobile 347.123.4567, IN mobile 982.011.2345
+        (3, 3, 3),  # ES 612.345.678, PL 501.234.567
+        (3, 2, 2, 2),  # ES 612.34.56.78
+        (2, 3, 2, 2),  # ES 91.234.56.78, PL 22.123.45.67
+        (3, 2, 2, 3),  # IT mobile 347.12.34.567
+        (2, 5, 4),  # BR mobile 11.98765.4321
+        (2, 4, 4),  # BR landline 21.2345.6789
+    }
+)
+_NON_ZERO_DOTTED_REGIONS = frozenset({"ES", "IT", "PL", "BR", "IN"})
 
 
 def _build_region_length_index() -> dict[tuple[bool, int], tuple[str, ...]]:
@@ -681,8 +695,26 @@ def _phone(value: str, phone_key: bool) -> float:
         return 0.9
     if is_digits and value[0] != "0":
         return 0.0  # bare digit runs are IDs, counts and timestamps; a trunk 0 marks a national number
+    dotted_non_zero = False
+    dotted_lens: tuple[int, ...] = ()
+    if not is_digits and "." in value:
+        parts = value.split(".")
+        if all(p.isdigit() for p in parts):
+            dotted_lens = tuple(len(p) for p in parts)
+            if digits[0] == "0":
+                if len(parts) >= 3 and not (
+                    2 <= dotted_lens[0] <= 5
+                    and all(2 <= ln <= 4 for ln in dotted_lens[1:])
+                ):
+                    return 0.0
+            else:
+                if len(parts) < 3 or dotted_lens not in _NON_ZERO_DOTTED_SHAPES:
+                    return 0.0  # decimals, CalVer, build numbers, and IP-like runs
+                dotted_non_zero = True
     us = None
-    if n_digits in (7, 10) or (n_digits == 11 and digits[0] == "1"):
+    if (n_digits in (7, 10) or (n_digits == 11 and digits[0] == "1")) and (
+        not dotted_non_zero or dotted_lens == (3, 3, 4)
+    ):
         try:
             us = parse(value, "US")
         except NumberParseException:
@@ -691,6 +723,8 @@ def _phone(value: str, phone_key: bool) -> float:
             return 0.9
     if digits[0] == "0" or not is_digits:
         for region in _REGIONS_BY_LEN.get((digits[0] == "0", n_digits), ()):
+            if dotted_non_zero and region not in _NON_ZERO_DOTTED_REGIONS:
+                continue
             try:
                 if is_valid_number(parse(value, region)):
                     return 0.85

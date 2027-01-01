@@ -19,6 +19,8 @@ Added
   placeholder or code reference.
 - 7-15 digit values under phone columns, bare 19-digit Visa numbers outside non-card ID keys, and more name forms:
   `Mc`/`De` surnames, international titles, post-nominals and Dutch particles.
+- Explicit `tel:` links (regardless of numbering plan) and `00`-prefixed international phone numbers with separators (`00 33 1 42 68 75 11`).
+- Payment card numbers separated by dots in standard PAN group widths (`4383.6803.6792.4147`).
 
 Changed
 - In free text, `example.com`, `example.net` and `example.org` emails and RFC 5737 addresses stay visible next to words
@@ -38,6 +40,8 @@ Fixed
   mention or title are not.
 - SSNs written in non-ASCII digits are validated like ASCII ones.
 - Phone numbers are no longer kept in a process-wide cache.
+- Single-dot decimal numbers (coordinates, amounts, floats in text and JSON) and CalVer/build strings (`2024.11.25.1145`) stay visible without a phone key or label, while dotted national phone formats stay redacted.
+- Product and technical names (such as `Spring Boot`, `Google Cloud`, and CamelCase or technical labels in `name` columns) stay visible instead of reading as `[PERSON]`, while people whose names share product words remain redacted.
 
 ## 0.2.0 (2026-11-19)
 
