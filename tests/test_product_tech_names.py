@@ -245,7 +245,20 @@ def test_product_and_tech_names_hard_cases_seeds_1_to_10():
 
 @pytest.mark.parametrize("key", [None, "name"])
 @pytest.mark.parametrize(
-    "text", ["John Smith Server", "Mary Jones Reports", "Jordan Scott Pipeline"]
+    "text",
+    [
+        "John Smith Server",
+        "Jordan Scott Pipeline",
+        "David Okafor Server",
+        "Mary O'Connor Reports",
+        "Spring Chen Server",
+    ],
 )
 def test_full_name_before_a_computing_noun_is_redacted(text, key):
     assert redact(text, key=key)[0] == "[PERSON]"
+
+
+@pytest.mark.parametrize("key", [None, "name"])
+@pytest.mark.parametrize("text", ["Spring Cloud Gateway", "Travis Build Server"])
+def test_product_before_a_computing_noun_stays_visible(text, key):
+    assert redact(text, key=key) == (text, [])
