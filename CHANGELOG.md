@@ -21,6 +21,7 @@ Added
   `Mc`/`De` surnames, international titles, post-nominals and Dutch particles.
 
 Changed
+- The entropy detector leaves Go module checksums in `go.sum` lines visible.
 - In free text, `example.com`, `example.net` and `example.org` emails and RFC 5737 addresses stay visible next to words
   such as "example" or "documentation".
 - Card numbers must match their issuer's length, except under card columns.

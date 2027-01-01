@@ -94,6 +94,11 @@ LETTER_RUN = re.compile(r"[A-Z]?[a-z]{2,}")
 CONSONANTS = re.compile(r"[^aeiouy]{4,}")
 # Encoded data that is not a secret: digests, data URIs, SRI hashes, public keys.
 DIGEST = re.compile(r"(?i)(?:sha(?:1|224|256|384|512)|md5)[-:=]")
+GO_SUM = re.compile(
+    r"^[\w.-]+/[\w./~-]+[ \t]+v\d+\.\d+\.\d+(?:[-+][\w.+-]+)?(?:/go\.mod)?[ \t]+"
+    r"h1:([A-Za-z0-9+/]{43}=)[ \t]*\r?$",
+    re.MULTILINE,
+)
 NOT_SECRET_BEFORE = re.compile(
     r"(?:base64,|(?:sha(?:1|224|256|384|512)|md5)[-:=]|ssh-(?:rsa|ed25519|dss) |ecdsa-sha2-nistp\d+ )$"
 )
@@ -566,6 +571,11 @@ def _collect(
         or _HAS_DIGIT.search(text) is not None
     ):
         cov_i = 0
+        checksums = (
+            {m.start(1) for m in GO_SUM.finditer(text)}
+            if "h1:" in text and not key_info.is_secret
+            else ()
+        )
         for m in _LONG_TOKEN.finditer(text):
             start, end = m.span()
             if start == 0 and end == n_text:
@@ -602,6 +612,8 @@ def _collect(
                     )
                 ):
                     continue
+            if start in checksums:
+                continue
             conf = confidence(token, text, start, key, key_info, lower)
             if conf:
                 out.append((start, end, "SECRET:entropy", conf, "entropy"))
