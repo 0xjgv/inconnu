@@ -52,11 +52,11 @@ _EMAIL_UNICODE = re.compile(
 )
 # A plus or 00 prefix, then digit groups split by one separator each; contiguous runs only after a prefix.
 PHONE = re.compile(
-    r"(?<![\w+/.:-])(?:(?:\+|00)\d{1,4}[ .-]?(?:\(\d{1,5}\)[ .-]?)?\d{1,12}(?:[ .-]\d{1,10}){0,5}"
+    r"(?<![\w+/.:-])(?:(?:\+|00[ .-]?)\d{1,4}[ .-]?(?:\(\d{1,5}\)[ .-]?)?\d{1,12}(?:[ .-]\d{1,10}){0,5}"
     r"|\(\d{1,5}\)[ .-]?\d{3,10}(?:[ .-]\d{1,10}){0,4}|\d{1,5}(?:[ .-]\d{1,10}){1,5}|0\d{8,11})"
     r"(?:\s?(?:x|ext\.?)\s?\d{1,6})?(?![\w/:-]|\.\d)"
 )
-EXTENSION = re.compile(r"\s?(?:x|ext\.?)\s?\d{1,6}$")
+EXTENSION = re.compile(r"(?:\s?(?:x|ext\.?)\s?|;ext=)\d{1,6}$", re.IGNORECASE)
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b")
 _IBAN_HINT = re.compile(r"[A-Z]{2}\d{2}")
 _CARD_UNICODE_SPACES = r"\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000"
@@ -68,7 +68,7 @@ _CARD_ASCII = re.compile(
     r"(?<![A-Za-z0-9_.+-])[0-9](?:[ -]?[0-9]){11,18}(?![A-Za-z0-9_-]|\.[0-9])"
 )
 _PHONE_ASCII = re.compile(
-    r"(?<![A-Za-z0-9_+/.:-])(?:(?:\+|00)[0-9]{1,4}[ .-]?(?:\([0-9]{1,5}\)[ .-]?)?[0-9]{1,12}(?:[ .-][0-9]{1,10}){0,5}"
+    r"(?<![A-Za-z0-9_+/.:-])(?:(?:\+|00[ .-]?)[0-9]{1,4}[ .-]?(?:\([0-9]{1,5}\)[ .-]?)?[0-9]{1,12}(?:[ .-][0-9]{1,10}){0,5}"
     r"|\([0-9]{1,5}\)[ .-]?[0-9]{3,10}(?:[ .-][0-9]{1,10}){0,4}|[0-9]{1,5}(?:[ .-][0-9]{1,10}){1,5}|0[0-9]{8,11})"
     r"(?:[ \t]?(?:x|ext\.?)[ \t]?[0-9]{1,6})?(?![A-Za-z0-9_/:-]|\.[0-9])"
 )
@@ -90,6 +90,7 @@ _HAS_DIGIT = re.compile(r"\d")
 DATE = re.compile(r"\d{4}([-./ ])\d{1,2}\1\d{1,2}|\d{1,2}([-./ ])\d{1,2}\2\d{2,4}")
 _RETINA_DOMAIN = re.compile(r"\d+x\.")
 _SINGLE_LEAD_DIGIT = re.compile(r"\(?\d(?:\D|$)")
+_SINGLE_LEAD_PHONE = re.compile(r"[18][ .-]\(?\d{3}\)?[ .-]")
 _NANP_SHAPE = re.compile(r"\(?\d{3}\)?[ .-]?\d{3}[ .-]\d{4}")
 
 _PHONE_FIELD = (
@@ -98,9 +99,18 @@ _PHONE_FIELD = (
 )
 PHONE_FIELD = re.compile(_PHONE_FIELD, re.IGNORECASE)
 _PHONE_HINT = re.compile(r"phone|mobile|cell|tel|fax|msisdn")
+_LABELED_PHONE_BODY = (
+    r"(?:"
+    r"(?:\+|00-?)?(?:\([0-9]{1,5}\)-?[0-9]{1,12}|[0-9]{1,5}(?:\([0-9]{1,5}\)-?[0-9]{1,12})?)(?:-(?:\([0-9]{1,5}\)|[0-9]{1,12})){1,6}"
+    r"|(?:\+|00\.?)?(?:\([0-9]{1,5}\)\.?[0-9]{1,12}|[0-9]{1,5})(?:\.(?:\([0-9]{1,5}\)|[0-9]{1,12})){2,6}"
+    r"|(?:\+|00 ?)?(?:\([0-9]{1,5}\)[0-9]{0,12}|[0-9]{1,5})(?: (?:\([0-9]{1,5}\)[0-9]{0,12}|[0-9]{1,12})){1,6}(?:-[0-9]{1,12}){0,5}"
+    r"|\+?[0-9]{7,15}"
+    r")"
+    r"(?:(?:[ \t]?(?:x|ext\.?)[ \t]?|;ext=)[0-9]{1,6})?"
+)
 LABELED_PHONE = re.compile(
-    rf"(?<![\w-]){_PHONE_FIELD}[ \t]*[:=][ \t]*"
-    r"""["'`]?([0-9]{7,15})(?![\w-]|\.\d)""",
+    rf"(?<![A-Za-z0-9_-]){_PHONE_FIELD}(?:[ \t]*[:=][ \t]*|://)"
+    rf"""["'`]?({_LABELED_PHONE_BODY})(?![A-Za-z0-9_/:-]|\.[0-9])""",
     re.IGNORECASE,
 )
 _CARD_CONTEXT_BEFORE = re.compile(
@@ -453,8 +463,10 @@ def _collect(
 
     if (has_colon or "=" in text) and _PHONE_HINT.search(lower) is not None:
         for labeled in LABELED_PHONE.finditer(text):
+            start, end = labeled.span(1)
+            if covered and any(cs <= start and end <= ce for cs, ce in covered):
+                continue
             if conf := _phone(labeled.group(1), True):
-                start, end = labeled.span(1)
                 out.append((start, end, "PHONE", conf, "phonenumbers"))
 
     if key and (phone_key or key_info.is_ssn or card_key):
@@ -616,9 +628,11 @@ def _card(
 
 
 def _phone(value: str, phone_key: bool) -> float:
-    if "x" in value or "ext" in value:
+    if "x" in value or "X" in value:
         value = EXTENSION.sub("", value)
-    if _SINGLE_LEAD_DIGIT.match(value):
+    if _SINGLE_LEAD_DIGIT.match(value) and not (
+        phone_key and _SINGLE_LEAD_PHONE.match(value)
+    ):
         return 0.0  # ranges like 0-999999: national numbers open with 2+ digits
     is_digits = value.isdigit()
     digits = value if is_digits else DIGITS.sub("", value)
@@ -629,14 +643,19 @@ def _phone(value: str, phone_key: bool) -> float:
         return 0.0
     if value.startswith(("+", "00")):
         try:
-            number = parse("+" + value[2:] if value.startswith("00") else value, None)
+            number = parse(
+                "+" + value[2:].lstrip(" .-") if value.startswith("00") else value,
+                None,
+            )
         except NumberParseException:
             return 0.9 if phone_key else 0.0
         if is_valid_number(number):
             return 0.95
+        if phone_key:
+            return 0.9
         if is_possible_number(number):
             return 0.6
-        return 0.9 if phone_key else 0.0
+        return 0.0
     if phone_key:
         # Explicit phone columns accept 7-15 non-date digits, including trunkless national formats.
         return 0.9
