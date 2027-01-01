@@ -162,7 +162,7 @@ _SURNAME_PREFIX = re.compile(
 _CAP_PART = re.compile(r"[A-Z][a-z]+")
 _TECH_TOKEN_SPLIT = re.compile(r"[-'’]")
 _PROSE_LEADIN = frozenset(
-    "hi dear thanks thank hello hey contact ask call email ping notify notified escalated from by to cc meeting review approved".split()
+    "hi dear thanks thank hello hey contact ask call email ping notify notified escalated from by to cc meeting review approved deploy".split()
 )
 # code_words.txt: lowercase words frequent in real source code (else, will, case, mark), counted over the dev
 # environment's site-packages, not the eval data. A name that is also such a word needs a known, uncommon partner.

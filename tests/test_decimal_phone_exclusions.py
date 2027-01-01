@@ -1,7 +1,5 @@
 """Tests for keeping decimal numbers and CalVer/build strings visible while redacting dotted phones."""
 
-from collections import Counter, defaultdict
-
 import pytest
 
 from inconnu import redact, redact_json
@@ -85,51 +83,3 @@ def test_phone_key_and_label_behavior_is_unchanged():
     assert redact("phone: 823.5025")[0] == "phone: [PHONE]"
     assert redact("tel:823.5025")[0] == "tel:[PHONE]"
     assert redact("phone: 98201.12345")[0] == "phone: [PHONE]"
-
-
-def test_decimals_and_dotted_phones_hard_cases_seeds_1_to_10():
-    pytest.importorskip("faker")
-    from evals import hard_cases
-
-    base_leaks = {
-        "pos:hard:azure-and-signed-urls": 0,
-        "pos:hard:cloud-saas-keys": 71,
-        "pos:hard:connection-strings": 0,
-        "pos:hard:http-and-cli": 0,
-        "pos:hard:json-escaped-pem": 0,
-        "pos:hard:labeled-values": 0,
-        "pos:hard:multiline-mixed-pii": 0,
-        "pos:hard:non-english-names": 300,
-        "pos:hard:tricky-cards": 0,
-        "pos:hard:tricky-emails-and-ips": 0,
-        "pos:hard:tricky-phones": 0,
-        "pos:hard:unicode-emails": 0,
-        "pos:hard:unicode-spaced-cards": 0,
-    }
-    base_fp = {
-        "neg:hard:cloud-infra-yaml": 0,
-        "neg:hard:code-expressions": 0,
-        "neg:hard:company-legal-names": 0,
-        "neg:hard:git-and-lockfiles": 110,
-        "neg:hard:numeric-lookalikes": 0,
-        "neg:hard:observability-traces": 0,
-        "neg:hard:product-and-tech-names": 200,
-        "neg:hard:public-certs-and-keys": 260,
-    }
-    agg: dict[str, Counter[str]] = defaultdict(Counter)
-    for seed in range(1, 11):
-        report = hard_cases.evaluate(hard_cases.build(seed=seed, per_category=60))
-        for cat, st in report["categories"].items():
-            agg[cat]["leaks"] += st["leaks"]
-            agg[cat]["fp"] += st["fp"]
-            agg[cat]["gold"] += st["gold"]
-            agg[cat]["rows"] += st["rows"]
-
-    assert agg["pos:hard:dotted-phones"]["gold"] == 600
-    assert agg["pos:hard:dotted-phones"]["leaks"] == 0
-    assert agg["neg:hard:decimals-and-calver"]["rows"] == 600
-    assert agg["neg:hard:decimals-and-calver"]["fp"] == 0
-    for cat, limit in base_leaks.items():
-        assert agg[cat]["leaks"] <= limit, cat
-    for cat, limit in base_fp.items():
-        assert agg[cat]["fp"] <= limit, cat

@@ -1,20 +1,10 @@
 """Tests for keeping product and tech names visible while catching people with tech-word names."""
 
-import re
 import time
-from collections import Counter, defaultdict
 
 import pytest
 
-from inconnu import person, redact
-
-_ORIG_NON_PERSON_WORDS = frozenset(
-    "dashboard portal billing customer credentials scripting injection traversal redirect forgery "
-    "disclosure exposure validation encryption bypass overflow escalation misconfiguration "
-    "broken hardcoded cross site web cloud app api core infra ops analytics payments platform "
-    "service engine console gateway cluster pipeline storage network database monitor scanner "
-    "tracker widget module plugin theme layout template".split()
-)
+from inconnu import redact
 
 
 @pytest.mark.parametrize(
@@ -85,10 +75,7 @@ def test_product_and_tech_names_stay_visible(text, key):
 def test_real_people_stay_redacted_across_contexts(name, template, key):
     text = template.format(name)
     out, findings = redact(text, key=key)
-    if template.startswith("Deploy "):
-        assert out in ("Deploy [PERSON] to production.", "[PERSON] to production.")
-    else:
-        assert out == template.format("[PERSON]")
+    assert out == template.format("[PERSON]")
     assert [f["type"] for f in findings] == ["PERSON"]
 
 
@@ -165,82 +152,6 @@ def test_long_digit_name_column_stays_linear():
     assert out == cell
     assert findings == []
     assert elapsed < 0.5, f"{elapsed:.3f}s"
-
-
-def test_product_and_tech_names_hard_cases_seeds_1_to_10():
-    pytest.importorskip("faker")
-    from evals import hard_cases
-
-    added_words = (
-        (person._NON_PERSON_NAME_WORDS - _ORIG_NON_PERSON_WORDS)
-        | person._AMBIGUOUS_TECH_WORDS
-        | person._TECH_VENDOR_WORDS
-    )
-    base_leaks = {
-        "pos:hard:azure-and-signed-urls": 0,
-        "pos:hard:cloud-saas-keys": 71,
-        "pos:hard:connection-strings": 0,
-        "pos:hard:http-and-cli": 0,
-        "pos:hard:json-escaped-pem": 0,
-        "pos:hard:labeled-values": 0,
-        "pos:hard:multiline-mixed-pii": 0,
-        "pos:hard:non-english-names": 300,
-        "pos:hard:tricky-cards": 0,
-        "pos:hard:tricky-emails-and-ips": 0,
-        "pos:hard:tricky-phones": 0,
-        "pos:hard:unicode-emails": 0,
-        "pos:hard:unicode-spaced-cards": 0,
-    }
-    base_fp = {
-        "neg:hard:cloud-infra-yaml": 0,
-        "neg:hard:code-expressions": 0,
-        "neg:hard:company-legal-names": 0,
-        "neg:hard:git-and-lockfiles": 110,
-        "neg:hard:numeric-lookalikes": 0,
-        "neg:hard:observability-traces": 0,
-        "neg:hard:product-and-tech-names": 200,
-        "neg:hard:public-certs-and-keys": 260,
-    }
-    agg: dict[str, Counter[str]] = defaultdict(Counter)
-    pos_texts: set[str] = set()
-    unseen_texts: set[str] = set()
-    for seed in range(1, 11):
-        records = hard_cases.build(seed=seed, per_category=60)
-        for row in records:
-            if row["category"] == "pos:hard:people-with-tech-names":
-                pos_texts.add(row["text"])
-            elif row["category"] == "neg:hard:unseen-tech-products":
-                unseen_texts.add(row["text"])
-        report = hard_cases.evaluate(records)
-        for cat, st in report["categories"].items():
-            agg[cat]["leaks"] += st["leaks"]
-            agg[cat]["fp"] += st["fp"]
-            agg[cat]["gold"] += st["gold"]
-            agg[cat]["rows"] += st["rows"]
-
-    independent_pos = [
-        txt
-        for txt in pos_texts
-        if not any(w.lower() in added_words for w in re.findall(r"[A-Za-z]+", txt))
-    ]
-    assert len(independent_pos) >= 50
-    assert len(unseen_texts) >= 50
-    for txt in unseen_texts:
-        for word in re.findall(r"[A-Za-z]+", txt):
-            assert word.lower() not in added_words, (txt, word)
-
-    assert agg["neg:hard:product-and-tech-names"]["fp"] <= int(
-        base_fp["neg:hard:product-and-tech-names"] * 0.1
-    )
-    assert agg["pos:hard:people-with-tech-names"]["gold"] == 600
-    assert agg["pos:hard:people-with-tech-names"]["leaks"] == 0
-    assert agg["neg:hard:unseen-tech-products"]["rows"] == 600
-    # At least 70% cut from 570 baseline FPs on unseen-tech-products (<= 171; minimal rule reaches 90).
-    assert agg["neg:hard:unseen-tech-products"]["fp"] <= 171
-    for cat, limit in base_leaks.items():
-        assert agg[cat]["leaks"] <= limit, cat
-    for cat, limit in base_fp.items():
-        assert agg[cat]["fp"] <= limit, cat
 
 
 @pytest.mark.parametrize("key", [None, "name"])

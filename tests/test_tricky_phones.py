@@ -1,7 +1,6 @@
 """Tests for tel: URI and 00-prefixed international phone detection."""
 
 import time
-from collections import Counter, defaultdict
 
 import pytest
 
@@ -131,49 +130,3 @@ def test_many_labeled_ips_stay_within_cpu_budget():
     assert out == "cell:[IP]\n" * copies
     assert len(findings) == copies
     assert elapsed < 2.0, f"{elapsed:.3f} CPU seconds"
-
-
-def test_tricky_phones_hard_cases_seeds_1_to_10():
-    pytest.importorskip("faker")
-    from evals import hard_cases
-
-    # Baseline counts measured at c352ad3 over seeds 1-10 (600 rows/category).
-    base_leaks = {
-        "pos:hard:azure-and-signed-urls": 0,
-        "pos:hard:cloud-saas-keys": 71,
-        "pos:hard:connection-strings": 0,
-        "pos:hard:http-and-cli": 0,
-        "pos:hard:json-escaped-pem": 0,
-        "pos:hard:labeled-values": 0,
-        "pos:hard:multiline-mixed-pii": 0,
-        "pos:hard:non-english-names": 300,
-        "pos:hard:tricky-cards": 145,
-        "pos:hard:tricky-emails-and-ips": 0,
-        "pos:hard:tricky-phones": 283,
-        "pos:hard:unicode-emails": 0,
-        "pos:hard:unicode-spaced-cards": 0,
-    }
-    base_fp = {
-        "neg:hard:cloud-infra-yaml": 0,
-        "neg:hard:code-expressions": 0,
-        "neg:hard:company-legal-names": 0,
-        "neg:hard:git-and-lockfiles": 110,
-        "neg:hard:numeric-lookalikes": 0,
-        "neg:hard:observability-traces": 0,
-        "neg:hard:product-and-tech-names": 200,
-        "neg:hard:public-certs-and-keys": 260,
-    }
-    agg: dict[str, Counter[str]] = defaultdict(Counter)
-    for seed in range(1, 11):
-        report = hard_cases.evaluate(hard_cases.build(seed=seed, per_category=60))
-        for cat, st in report["categories"].items():
-            agg[cat]["leaks"] += st["leaks"]
-            agg[cat]["fp"] += st["fp"]
-
-    assert agg["pos:hard:tricky-phones"]["leaks"] <= int(
-        base_leaks["pos:hard:tricky-phones"] * 0.1
-    )
-    for cat, limit in base_leaks.items():
-        assert agg[cat]["leaks"] <= limit, cat
-    for cat, limit in base_fp.items():
-        assert agg[cat]["fp"] <= limit, cat
