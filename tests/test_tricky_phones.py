@@ -1,5 +1,6 @@
 """Tests for tel: URI and 00-prefixed international phone detection."""
 
+import time
 from collections import Counter, defaultdict
 
 import pytest
@@ -61,6 +62,8 @@ from inconnu import redact
         ("phone:+1-415-823-5025", "phone:[PHONE]"),
         ("fax:+44-20-7946-0123", "fax:[PHONE]"),
         ("联系tel:+1-415-823-5025客服", "联系tel:[PHONE]客服"),
+        ("Phone: 4158235025/cell", "Phone: [PHONE]/cell"),
+        ("tel:4158235025:home", "tel:[PHONE]:home"),
     ],
 )
 def test_tel_links_and_compact_phone_labels_are_redacted(text, expected):
@@ -117,6 +120,17 @@ def test_ip_after_phone_like_label_stays_ip():
     out, findings = redact("cell: 10.20.30.40")
     assert out == "cell: [IP]"
     assert [f["type"] for f in findings] == ["IP"]
+
+
+def test_many_labeled_ips_stay_within_cpu_budget():
+    copies = 28_000  # ~450 KB
+    text = "cell:10.20.30.40\n" * copies
+    started = time.process_time()
+    out, findings = redact(text)
+    elapsed = time.process_time() - started
+    assert out == "cell:[IP]\n" * copies
+    assert len(findings) == copies
+    assert elapsed < 2.0, f"{elapsed:.3f} CPU seconds"
 
 
 def test_tricky_phones_hard_cases_seeds_1_to_10():

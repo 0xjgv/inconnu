@@ -1,6 +1,7 @@
 """Tests for keeping product and tech names visible while catching people with tech-word names."""
 
 import re
+import time
 from collections import Counter, defaultdict
 
 import pytest
@@ -49,6 +50,8 @@ _ORIG_NON_PERSON_WORDS = frozenset(
         ("TimescaleDB Hypertable", "name"),
         ("Using Victor Engines in prod.", None),
         ("Using Elena Templates here.", None),
+        ("Rachel Service", None),
+        ("Rachel Service", "name"),
     ],
 )
 def test_product_and_tech_names_stay_visible(text, key):
@@ -82,8 +85,11 @@ def test_product_and_tech_names_stay_visible(text, key):
 def test_real_people_stay_redacted_across_contexts(name, template, key):
     text = template.format(name)
     out, findings = redact(text, key=key)
-    assert name not in out
-    assert any(f["type"] == "PERSON" for f in findings)
+    if template.startswith("Deploy "):
+        assert out in ("Deploy [PERSON] to production.", "[PERSON] to production.")
+    else:
+        assert out == template.format("[PERSON]")
+    assert [f["type"] for f in findings] == ["PERSON"]
 
 
 @pytest.mark.parametrize(
@@ -125,12 +131,31 @@ def test_real_people_stay_redacted_across_contexts(name, template, key):
         ("Page Branch", "name", "[PERSON]"),
         ("Page Branch", None, "[PERSON]"),
         ("John Smith2", "name", "[PERSON]"),
+        ("JoAnn Okafor", "name", "[PERSON]"),
+        ("JoAnn", "name", "[PERSON]"),
+        ("John Smith Settings", "name", "[PERSON] Settings"),
+        ("Rachel Service reviewed the code.", None, "[PERSON] reviewed the code."),
+        ("Saoirse Cloud approved the release.", None, "[PERSON] approved the release."),
+        ("Spring Fields signed the request.", None, "[PERSON] signed the request."),
+        ("Spring Fields", None, "[PERSON]"),
+        ("Spring Fields", "name", "[PERSON]"),
+        ("Assigned to Rachel Service.", None, "Assigned to [PERSON]."),
     ],
 )
 def test_people_with_product_or_tech_words_are_still_redacted(text, key, expected):
     out, findings = redact(text, key=key)
     assert out == expected
     assert [f["type"] for f in findings] == ["PERSON"]
+
+
+def test_long_digit_name_column_stays_linear():
+    cell = "1 " * 8000 + "John"  # 16 KB
+    started = time.perf_counter()
+    out, findings = redact(cell, key="name")
+    elapsed = time.perf_counter() - started
+    assert out == cell
+    assert findings == []
+    assert elapsed < 0.5, f"{elapsed:.3f}s"
 
 
 def test_product_and_tech_names_hard_cases_seeds_1_to_10():
@@ -168,11 +193,14 @@ def test_product_and_tech_names_hard_cases_seeds_1_to_10():
         "neg:hard:public-certs-and-keys": 260,
     }
     agg: dict[str, Counter[str]] = defaultdict(Counter)
+    pos_texts: set[str] = set()
     unseen_texts: set[str] = set()
     for seed in range(1, 11):
         records = hard_cases.build(seed=seed, per_category=60)
         for row in records:
-            if row["category"] == "neg:hard:unseen-tech-products":
+            if row["category"] == "pos:hard:people-with-tech-names":
+                pos_texts.add(row["text"])
+            elif row["category"] == "neg:hard:unseen-tech-products":
                 unseen_texts.add(row["text"])
         report = hard_cases.evaluate(records)
         for cat, st in report["categories"].items():
@@ -181,6 +209,12 @@ def test_product_and_tech_names_hard_cases_seeds_1_to_10():
             agg[cat]["gold"] += st["gold"]
             agg[cat]["rows"] += st["rows"]
 
+    independent_pos = [
+        txt
+        for txt in pos_texts
+        if not any(w.lower() in added_words for w in re.findall(r"[A-Za-z]+", txt))
+    ]
+    assert len(independent_pos) >= 50
     assert len(unseen_texts) >= 50
     for txt in unseen_texts:
         for word in re.findall(r"[A-Za-z]+", txt):

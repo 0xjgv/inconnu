@@ -48,6 +48,7 @@ def test_json_floats_and_decimal_strings_stay_visible_without_phone_key():
     [
         ("Call 415.823.5025 now.", "Call [PHONE] now."),
         ("Call 415.823.5025 x123 now.", "Call [PHONE] now."),
+        ("Call 415.8235025 x123 now.", "Call [PHONE] now."),
         ("Call (415) 823.5025 now.", "Call [PHONE] now."),
         ("Paris desk 01.42.68.75.11.", "Paris desk [PHONE]."),
         ("Berlin desk 030.1234.5678.", "Berlin desk [PHONE]."),

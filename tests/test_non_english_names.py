@@ -19,21 +19,29 @@ from inconnu import person, redact
         ("请通知岑明远先生。", None, "岑明远"),
         ("联系祁婉清女士确认。", None, "祁婉清"),
         ("张伟提交了修复补丁。", None, "张伟"),
+        ("张伟已提交了修复补丁。", None, "张伟"),
         ("王明审核了今天的变更。", None, "王明"),
         ("张伟", "name", "张伟"),
-        # Japanese: honorifics, labels, known-surname verb, bare name column
+        # Japanese: honorifics, 3-char surnames & 々, labels, known-surname verb, bare name column
         ("佐藤健太さんがデプロイを承認しました。", None, "佐藤健太"),
+        ("佐々木健太さんに連絡してください。", None, "佐々木健太"),
+        ("長谷川健太さんに確認しました。", None, "長谷川健太"),
+        ("野々村健太さんに確認しました。", None, "野々村健太"),
         ("会議で黒田美咲様に確認しました。", None, "黒田美咲"),
+        ("黒田健一様に確認しました。", None, "黒田健一"),
         ("担当者：柴田誠が確認しました。", None, "柴田誠"),
+        ("担当者：佐々木健太", None, "佐々木健太"),
+        ("担当者：長谷川健太が確認しました。", None, "長谷川健太"),
         ("横山太郎先生に相談しました。", None, "横山太郎"),
         ("高橋美咲がプルリクエストを承認しました。", None, "高橋美咲"),
         ("佐藤健太", "name", "佐藤健太"),
-        # Korean: honorifics, labels, known-surname verb, bare name column
+        # Korean: honorifics, labels (with/without space), known-surname verb, bare name column
         ("김민수가 이슈를 해결했습니다.", None, "김민수"),
         ("박서연이 변경사항을 검토했습니다.", None, "박서연"),
         ("변현우님이 코드를 확인했습니다.", None, "변현우"),
         ("도준서 씨가 배포를 승인했습니다.", None, "도준서"),
         ("이름: 엄지혜", None, "엄지혜"),
+        ("이름:김민수", None, "김민수"),
         ("담당자: 공도윤", None, "공도윤"),
         ("김민수", "name", "김민수"),
         # Cyrillic: patronymics, titles, labels, TitleCase + verb, bare name column
@@ -69,8 +77,8 @@ from inconnu import person, redact
 )
 def test_non_english_names_are_redacted(text, key, name):
     out, findings = redact(text, key=key)
-    assert name not in out
-    assert any(f["type"] == "PERSON" for f in findings)
+    assert out == text.replace(name, "[PERSON]", 1)
+    assert [f["type"] for f in findings] == ["PERSON"]
 
 
 @pytest.mark.parametrize(
@@ -82,7 +90,9 @@ def test_non_english_names_are_redacted(text, key, name):
         ("古代王国关闭了北部贸易通道。", None),
         ("白名单更新了访问控制规则。", None),
         ("白皮书发布了最新报告。", None),
+        ("任务已完成。", None),
         ("高速道路が本日午前に開通しました。", None),
+        ("製品仕様を確認してください。", None),
         ("山口県が予算案を承認しました。", None),
         ("福岡市が申請を確認しました。", None),
         ("서울시가 계획을 승인했습니다.", None),
@@ -91,12 +101,16 @@ def test_non_english_names_are_redacted(text, key, name):
         ("김치가 아주 맛있게 익었습니다.", None),
         ("이것은 내부 시스템 점검 메시지입니다.", None),
         ("정보가 자동으로 최신 상태로 업데이트되었습니다.", None),
+        ("이용자가 비밀번호를 수정했습니다.", None),
         ("고객님, 문의해 주셔서 감사합니다.", None),
+        ("Имя: файл не найден.", None),
         ("Правительство одобрило новый закон о связи.", None),
         ("Яндекс Облако представило новый сервис хранения.", None),
         ("Центральный Банк обновил ключевую ставку.", None),
+        ("الاسم: غير متوفر", None),
         ("المملكة العربية السعودية أعلنت الخطة السنوية.", None),
         ("شركة التقنية الحديثة أطلقت الإصدار الجديد.", None),
+        ("Όνομα: μη διαθέσιμο", None),
         ("Η Ελληνική Δημοκρατία ενέκρινε το νέο σχέδιο.", None),
         ("Ο Δήμος Αθηναίων ολοκλήρωσε τα έργα υποδομής.", None),
         # Non-person values under generic "name" column stay visible
@@ -104,8 +118,10 @@ def test_non_english_names_are_redacted(text, key, name):
         ("高速道路", "name"),
         ("安全团队", "name"),
         ("方法", "name"),
+        ("武汉", "name"),
         ("김치", "name"),
         ("정보", "name"),
+        ("서울", "name"),
         ("مرحبا بالعالم", "name"),
     ],
 )

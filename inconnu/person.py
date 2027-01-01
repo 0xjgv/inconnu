@@ -84,7 +84,7 @@ NAME_JOINER = re.compile(r"['’\u200c\u200d-]")
 ASCII_NAME_WORD = re.compile(r"[A-Za-z]+(?:['-][A-Za-z]+)*")
 SLUG = re.compile(r"@?[^\W\d_][^\W_]*(?:[-_/][^\W_]+)*")
 SUBJECT_WORD = re.compile(r"\S+")
-_HAS_WS = re.compile(r"[\s\u3040-\u30ff\u3400-\u9fff]")
+_HAS_WS = re.compile(r"[\s\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 _SPACE_UPPER = re.compile(r" [A-Z]")
 _WS_UPPER = re.compile(r"\s[A-Z]")
 _SLUG_SPLIT = re.compile(r"[-_/]")
@@ -214,13 +214,11 @@ def _is_computing_noun(word: str) -> bool:
 
 
 def _is_product_phrase(words: list[str], tokens: list[str] | None = None) -> bool:
-    if tokens and any(
-        _is_tech_shape(t)
-        and not any(
-            j != idx and (_in_set(o, _FIRST_NAMES) or _in_set(o, _SURNAMES))
-            for j, o in enumerate(tokens)
-        )
-        for idx, t in enumerate(tokens)
+    if (
+        tokens
+        and len(tokens) <= 5
+        and any(_is_tech_shape(t) for t in tokens)
+        and not any(_in_set(t, _FIRST_NAMES) or _in_set(t, _SURNAMES) for t in tokens)
     ):
         return True
     if _is_computing_noun(words[-1]):
@@ -228,7 +226,7 @@ def _is_product_phrase(words: list[str], tokens: list[str] | None = None) -> boo
     return all(
         (low := _fold(w)) in _AMBIGUOUS_TECH_WORDS
         or low in _TECH_VENDOR_WORDS
-        or (low in _CODE_WORDS and low not in _FIRST_NAMES)
+        or (low in _CODE_WORDS and low not in _FIRST_NAMES and low not in _SURNAMES)
         or _is_computing_noun(w)
         for w in words
     )
@@ -462,32 +460,37 @@ def _collect(
             stripped
         )  # name columns also hold JOHN SMITH and john smith
         named = key_info.is_named_col
-        if (
+        product_cell = (
             not named
             and 1 <= len(words) <= 5
-            and _is_product_phrase(words, stripped.split())
-        ):
-            return
+            and _is_product_phrase(words, stripped.split(None, 6))
+        )
         unicode_name = (
             named
             and not stripped.isascii()
             and _unicode_name(stripped)
             and not any(w.casefold() in _NOT_SURNAME_FOLD for w in stripped.split())
         )
-        if CORP_SUFFIX.search(stripped) is None and (
-            unicode_name
-            or (not named and _bare_name_column(stripped, words))
-            or (not named and not is_ascii and _bare_non_latin_name(stripped))
-            or (
-                1 <= len(words) <= 5
-                and len(" ".join(words)) >= len(stripped) - 8
-                and not any(
-                    w.casefold() in _NOT_SURNAME_FOLD for w in words
-                )  # Acme Corp under full_name
-                and (
-                    (len(words) == 1 and key_info.is_single_name_part)
-                    or _in_set(words[0], _FIRST_NAMES)
-                    or (len(words) >= 2 and (named or _in_set(words[-1], _SURNAMES)))
+        if (
+            not product_cell
+            and CORP_SUFFIX.search(stripped) is None
+            and (
+                unicode_name
+                or (not named and _bare_name_column(stripped, words))
+                or (not named and not is_ascii and _bare_non_latin_name(stripped))
+                or (
+                    1 <= len(words) <= 5
+                    and len(" ".join(words)) >= len(stripped) - 8
+                    and not any(
+                        w.casefold() in _NOT_SURNAME_FOLD for w in words
+                    )  # Acme Corp under full_name
+                    and (
+                        (len(words) == 1 and key_info.is_single_name_part)
+                        or _in_set(words[0], _FIRST_NAMES)
+                        or (
+                            len(words) >= 2 and (named or _in_set(words[-1], _SURNAMES))
+                        )
+                    )
                 )
             )
         ):
@@ -669,31 +672,38 @@ def _collect(
             i += 1  # "Thanks Maria Gonzalez": start the name at Maria
             continue
         end = _extend_span(text, words_m[j].end())
-        if (
-            _is_product_phrase([m.group() for m in words_m[i : j + 1]])
-            or (not known_last and _common(first))
-            or (
-                not known_first
-                and (_common(last_w) or _fold(last_w) in _AMBIGUOUS_TECH_WORDS)
-            )
-        ):
-            conf = 0.0
-        elif (
+        has_human_ctx = bool(
             has_cue
             and first.casefold() not in _NOT_SURNAME_FOLD
             and HUMAN_CONTEXT.search(text, max(0, start - 48), start)
+        )
+        has_human_action = (
+            first.casefold() not in _NOT_SURNAME_FOLD
+            and first.casefold() not in TEAM_NOUNS
+            and last_w.casefold() not in TEAM_NOUNS
+            and HUMAN_ACTION_AFTER.match(text, end) is not None
+        )
+        suppress = (
+            not has_human_ctx
+            and not has_human_action
+            and (
+                _is_product_phrase([m.group() for m in words_m[i : j + 1]])
+                or (not known_first and _fold(last_w) in _AMBIGUOUS_TECH_WORDS)
+            )
+        )
+        if (
+            suppress
+            or (not known_last and _common(first))
+            or (not known_first and _common(last_w))
         ):
+            conf = 0.0
+        elif has_human_ctx:
             conf = 0.85
         elif known_first:
             conf = 0.9 if known_last else 0.7
         elif known_last:
             conf = 0.6  # unknown first name before a known surname: uncertain
-        elif (
-            first.casefold() not in _NOT_SURNAME_FOLD
-            and first.casefold() not in TEAM_NOUNS
-            and last_w.casefold() not in TEAM_NOUNS
-            and HUMAN_ACTION_AFTER.match(text, end) is not None
-        ):
+        elif has_human_action:
             conf = 0.75
         else:
             conf = 0.0
@@ -720,7 +730,10 @@ _ZH_NON_NAMES = frozenset(
     "许多 雷达 常规 常量 常见 官方 马上 马路 马达 于是 如何 曾经 容易 交易 依赖 历史 武器 "
     "黎明 桥梁 夏天 夏季 付款 付费 谢谢 感谢 陆续 陆地 黄金 黄色 石油 石头 团队 團隊 部门 "
     "系统 平台 服务 公司 集团 中心 这位 那位 一位 各位 某位 语文 数学 英语 物理 化学 地理 "
-    "音乐 体育 美术 老师 同学 大家 客户 用户".split()
+    "音乐 体育 美术 老师 同学 大家 客户 用户 "
+    "武汉 苏州 郑州 沈阳 石家庄 徐州 金华 江门 唐山 黄山 江苏 江西 陕西 "
+    "北京 上海 广州 深圳 成都 重庆 杭州 南京 西安 天津 长沙 青岛 宁波 无锡 "
+    "合肥 昆明 大连 福州 厦门 济南 温州 太原 南昌 贵阳 南宁 香港 澳门 台湾".split()
 )
 _ZH_BAD_PRE = "这位|那位|一位|各位|某位|老|小|大|贵|尊|本|该"
 _ZH_PRE = "由|请|让|叫|找|向|给|通知|联系|感谢|关于|今天|昨天|刚才|随后"
@@ -730,8 +743,9 @@ _ZH_VERBS = (
     "测试|撰写|编写|评论|指派|分配|升级|回滚|轮换|指出|表示|问道"
 )
 _JA_SUR_STR = (
-    "佐藤|鈴木|高橋|田中|伊藤|渡辺|山本|中村|小林|加藤|吉田|山田|佐々木|山口|松本|井上|"
-    "木村|斎藤|清水|山崎|池田|橋本|阿部|石川|山下|中島|石井|小川|前田|岡田|長谷川|藤田|"
+    "佐々木|長谷川|五十嵐|久保田|小野寺|宇都宮|東海林|大久保|小笠原|日比野|"
+    "佐藤|鈴木|高橋|田中|伊藤|渡辺|山本|中村|小林|加藤|吉田|山田|山口|松本|井上|"
+    "木村|斎藤|清水|山崎|池田|橋本|阿部|石川|山下|中島|石井|小川|前田|岡田|藤田|"
     "後藤|近藤|村上|遠藤|青木|坂本|福田|太田|西村|藤井|金子|岡本|藤原|中野|三浦|松田|竹内|中川"
 )
 _JA_SURNAMES = frozenset(_JA_SUR_STR.split("|"))
@@ -764,8 +778,12 @@ _KO_NON_NAMES = frozenset(
     "고객 회원 손 선생 사장 대표 팀장 부장 과장 대리 주임 이사 회장 원장 교수 박사 "
     "부모 어머 아버 할머 할아버 형 누 언니 동생 하나 하느 부처 스 신부 목사 직원 "
     "관리자 담당자 사용자 운영자 개발자 작성자 신청자 수신자 발신자 여러분 김치 이것 "
+    "이용자 방문자 가입자 구매자 판매자 참여자 참가자 구독자 소비자 제공자 요청자 승인자 검토자 "
+    "결제자 지원자 후보자 당사자 관계자 책임자 보호자 대리자 "
     "그것 저것 정보 정부 이메일 인터넷 이미지 이벤트 인프라 박물관 강아지 한국어 문서 "
     "서명 안내 오류 시스템 서비스 컴퓨터 데이터 팀 부서 그룹 회사 센터 기관 "
+    "서울 부산 대구 인천 광주 대전 울산 세종 제주 수원 성남 고양 용인 청주 전주 창원 "
+    "포항 천안 안산 안양 화성 김해 김포 파주 강남 강북 서초 송파 마포 종로 "
     "서울시 부산시 대구시 인천시 광주시 대전시 울산시 세종시 제주시".split()
 )
 _KO_ORG_SUFFIX = ("팀", "부서", "그룹", "회사", "센터", "기관")
@@ -785,7 +803,9 @@ _AR_PART_STR = "عبد|بن|ابن|أبو|أم"
 _AR_PARTICLES = frozenset(_AR_PART_STR.split("|"))
 _AR_NON_NAMES = frozenset(
     "فريق قسم شركة مؤسسة إدارة وزارة هيئة بنك جامعة مستشفى مدينة دولة مملكة جمهورية "
-    "حكومة مجلس لجنة مكتب مركز نظام خدمة منصة تقرير ملف سجل خبر".split()
+    "حكومة مجلس لجنة مكتب مركز نظام خدمة منصة تقرير ملف سجل خبر "
+    "غير لا مجهول فارغ متوفر متاح موجود محدد معروف ينطبق يوجد بلا بدون قريبا قريباً "
+    "مؤقت افتراضي تجريبي اختبار مستخدم عميل زائر ضيف مدير مشرف".split()
 )
 _AR_LABELS = "الاسم|المسؤول|المراجع|المؤلف|المرسل|المستلم|مقدم الطلب"
 _AR_TITLES = "السيد|السيدة|الأستاذ|الأستاذة|الدكتور|الدكتورة|المهندس|المهندسة|الشيخ"
@@ -827,7 +847,8 @@ _EL_VERBS = (
 _NON_LATIN = re.compile(
     r"[\u0370-\u04ff\u0600-\u06ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
 )
-_H, _G = r"\u4e00-\u9fff", r"\uac00-\ud7af"
+_H, _JK, _G = r"\u4e00-\u9fff", r"\u3005\u4e00-\u9fff", r"\uac00-\ud7af"
+_JA_SUR_NAME = rf"(?:{_JA_SUR_STR})[{_JK}]{{1,3}}|[{_H}]々[{_H}][{_H}]{{1,2}}"
 _CYR_W = r"[А-ЯЁІЇЄҐ][а-яёіїєґ]{1,24}(?:-[А-ЯЁІЇЄҐ][а-яёіїєґ]{1,24})?"
 _CYR_PAT = r"[А-ЯЁІЇЄҐ][а-яёіїєґ]{2,20}(?:[оеь]вич[ауе]?|[оеь]вичем|[оеь]вн[аыеу]|[оеь]вной|иничн[аыеу]|ичн[аыеу])"
 _EL_W = r"[Α-ΩΆΈΉΊΌΎΏ][α-ωάέήίόύώΐΰϊϋς]{1,24}(?:-[Α-ΩΆΈΉΊΌΎΏ][α-ωάέήίόύώΐΰϊϋς]{1,24})?"
@@ -836,15 +857,15 @@ _AR_TOK = rf"(?!(?:{_AR_STOP_STR})(?![\u0621-\u064a])){_AR_W}"
 _AR_TAIL = rf"(?:[ \t]+(?:{_AR_PART_STR})[ \t]+{_AR_TOK}(?:[ \t]+{_AR_TOK})?|(?:[ \t]+{_AR_TOK}){{1,2}})"
 _AR_WORD_RE = re.compile(_AR_W)
 _CJK_BARE = re.compile(
-    rf"^[{_H}]{{2,4}}$|^[{_H}]{{1,2}}[ \t\u3000][{_H}\u3040-\u30ff]{{1,3}}$"
+    rf"^[{_JK}]{{2,5}}$|^[{_JK}]{{1,3}}[ \t\u3000][{_JK}\u3040-\u30ff]{{1,4}}$"
 )
-_KO_BARE = re.compile(rf"^[{_G}]{{2,4}}$|^[{_G}][ \t][{_G}]{{1,2}}$")
+_KO_BARE = re.compile(rf"^[{_G}]{{3,4}}$|^[{_G}][ \t][{_G}]{{2}}$")
 
 
 def _cased_pats(w: str, lb: str, tt: str, vb: str, fl: str = "") -> tuple[str, ...]:
     return (
-        rf"(?i)(?:{lb})[ \t]*:[ \t]*({w}(?:[ \t]+{w}){{1,2}})",
-        rf"{fl}(?<![\w])(?:{tt})[ \t]+({w}(?:[ \t]+{w}){{0,2}})",
+        rf"(?i:{lb})[ \t]*:[ \t]*({w}(?:[ \t]+{w}){{1,2}})",
+        rf"(?<![\w])(?{fl}:{tt})[ \t]+({w}(?:[ \t]+{w}){{0,2}})",
         rf"(?<![\w])({w}[ \t]+{w})[ \t]+(?:{vb})(?![\w])",
     )
 
@@ -868,13 +889,14 @@ def _bare_non_latin_name(stripped: str) -> bool:
     if _KO_BARE.match(stripped):
         s = stripped.replace(" ", "")
         return s not in _KO_NON_NAMES and (
-            s[0] in _KO_SURNAMES or s[:2] in _KO_COMPOUND_SURNAMES
+            (len(s) == 3 and s[0] in _KO_SURNAMES)
+            or (len(s) == 4 and s[:2] in _KO_COMPOUND_SURNAMES)
         )
     t = stripped.split()
     return (
         2 <= len(t) <= 4
         and all(_AR_WORD_RE.fullmatch(x) for x in t)
-        and t[0] not in _AR_NON_NAMES
+        and not any(x in _AR_NON_NAMES for x in t)
         and (t[0] in _AR_GIVEN_NAMES or any(x in _AR_PARTICLES for x in t))
     )
 
@@ -885,11 +907,11 @@ _NL_RULES = [
         (
             r"[\u3040-\u30ff\u3400-\u9fff]",
             (
-                rf"(?:{_CJK_LABELS})[ \t]*[：:][ \t]*([{_H}]{{1,3}}[ \t\u3000][{_H}\u3040-\u30ff]{{1,4}}|[{_H}]{{2,4}}(?![{_H}]))",
-                rf"([{_H}]{{1,3}}[ \t\u3000][{_H}\u3040-\u30ff]{{1,4}}|[{_H}]{{2,4}})(?:さん|様|氏|殿)(?=$|[\s、。，．！？,.!?）)」]|{_JA_PART})",
+                rf"(?:{_CJK_LABELS})[ \t]*[：:][ \t]*({_JA_SUR_NAME}|[{_JK}]{{1,3}}[ \t\u3000][{_JK}\u3040-\u30ff]{{1,4}}|[{_JK}]{{2,4}}(?![{_JK}]))",
+                rf"({_JA_SUR_NAME}|[{_JK}]{{1,3}}[ \t\u3000][{_JK}\u3040-\u30ff]{{1,4}}|[{_JK}]{{2,4}})(?:(?<![仕模態紋])様|さん|氏|殿)(?=$|[\s、。，．！？,.!?）)」]|{_JA_PART})",
                 rf"(?:^|[^{_H}]|{_ZH_PRE})(?!(?:{_ZH_BAD_PRE}))([{_H}]{{2,4}}|[{_ZH_SUR_STR}])(?:先生|女士|小姐)",
-                rf"(?:^|[^{_H}]|{_ZH_PRE})((?:[{_ZH_SUR_STR}][{_H}]{{1,2}}|(?:{_ZH_CSUR})[{_H}]{{1,2}})(?<![的了在是有和与对向给]))(?=(?:已|已经|刚刚)?(?:{_ZH_VERBS}))",
-                rf"(?:^|[^{_H}])((?:{_JA_SUR_STR})[{_H}]{{1,2}})(?:が|は)[^。！？\n]{{0,24}}(?:{_JA_VERBS})(?!され)",
+                rf"(?:^|[^{_H}]|{_ZH_PRE})((?:[{_ZH_SUR_STR}][{_H}]{{1,2}}?|(?:{_ZH_CSUR})[{_H}]{{1,2}}?)(?<![的了在是有和与对向给已刚将曾正未不可]))(?=(?:已|已经|刚刚)?(?:{_ZH_VERBS}))",
+                rf"(?:^|[^{_JK}])((?:{_JA_SUR_STR})[{_JK}]{{1,2}})(?:が|は)[^。！？\n]{{0,24}}(?:{_JA_VERBS})(?!され)",
             ),
             _is_cjk_name,
         ),
@@ -906,7 +928,7 @@ _NL_RULES = [
             r"[\u0400-\u04ff]",
             (
                 *_cased_pats(
-                    _CYR_W, _CYR_LABELS, _CYR_TITLES, f"(?:{_CYR_VERBS})а?", "(?i)"
+                    _CYR_W, _CYR_LABELS, _CYR_TITLES, f"(?:{_CYR_VERBS})а?", "i"
                 ),
                 rf"(?<![\w])({_CYR_W}[ \t]+{_CYR_PAT}(?:[ \t]+{_CYR_W})?|{_CYR_W}[ \t]+{_CYR_W}[ \t]+{_CYR_PAT}(?![ \t]+{_CYR_W}))(?![\w])",
             ),
@@ -923,7 +945,7 @@ _NL_RULES = [
                 rf"(?:(?:{_AR_LABELS})[ \t]*[：:][ \t]*|(?:{_AR_TITLES})[ \t]+)({_AR_TOK}{_AR_TAIL})",
                 rf"(?<![\u0621-\u064a])((?:{_AR_GIVEN_STR}){_AR_TAIL})[ \t]+(?:{_AR_VERBS_STR})(?![\u0621-\u064a])",
             ),
-            lambda n: n.split()[0] not in _AR_NON_NAMES,
+            lambda n: not any(w in _AR_NON_NAMES for w in n.split()),
         ),
     )
 ]

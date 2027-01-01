@@ -139,7 +139,7 @@ Details that are easy to miss:
 - **Email:** Unicode and punycode domains are detected, including inside text without spaces.
 - **Cards:** digit groups can be separated by spaces, hyphens, dots (`4111.1111.1111.1111`), or Unicode horizontal spaces.
 - **Phones:** explicit `tel:` links and `00`-prefixed numbers with separators (`00 33 1 42 68 75 11`) are redacted. Without a phone key or label, single-dot decimal numbers (coordinates, amounts, floats) and CalVer/build strings (`2024.11.25.1145`) stay visible while dotted phone formats (`415.823.5025`, `01.42.68.75.11`, `030.1234.5678`, `030.12345678`) are redacted.
-- **Person names:** software product and technical names (such as `Spring Boot`, `Google Cloud`, and CamelCase or technical labels in a generic `name` column) stay visible, while people whose first name or surname is also a product word are still redacted. Chinese, Japanese, Korean, Cyrillic, Arabic and Greek names are redacted in context (name columns, labels such as `姓名：`/`担当者：`/`Имя:`, titles/honorifics such as `さん`/`様`/`先生`/`님`/`씨`/`г-н`/`السيد`/`κ.`, Cyrillic patronymics, or a name followed by a human-action verb), while ordinary sentences and words in those scripts stay visible.
+- **Person names:** software product and technical names (such as `Spring Boot`, `Google Cloud`, and CamelCase or technical labels in a generic `name` column) stay visible, while people whose first name or surname is also a product word are still redacted. Chinese, Japanese, Korean, Cyrillic, Arabic and Greek names are redacted in context (name columns, labels such as `姓名：`/`担当者：`/`Имя:`, titles/honorifics such as `さん`/`様`/`先生`/`님`/`씨`/`г-н`/`السيد`/`κ.`, Cyrillic patronymics, or a name followed by a human-action verb), while ordinary sentences and words in those scripts stay visible. A string in these scripts with no punctuation or space and no name key is not scanned.
 - **IPv4:** a four-part version number such as `4.12.3.8` looks the same as an address, so it is redacted.
 - **Documentation values:** in free text, `example.com`, `example.net` and `example.org` emails and RFC 5737 addresses
   (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`) stay visible next to words such as "example" or "documentation". They are
@@ -212,3 +212,4 @@ the healthcare, legal and education patterns, async helpers and `inconnu-downloa
 
 MIT. Name gazetteers: US Census Bureau 1990 name files (public domain) and
 [popular-names-by-country-dataset](https://github.com/sigpwned/popular-names-by-country-dataset) (CC0).
+The built-in Chinese, Japanese, Korean and Arabic surname/given-name lists and non-person word lists in `inconnu/person.py` were authored directly from general knowledge without a third-party dataset.

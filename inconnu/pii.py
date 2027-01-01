@@ -101,16 +101,16 @@ PHONE_FIELD = re.compile(_PHONE_FIELD, re.IGNORECASE)
 _PHONE_HINT = re.compile(r"phone|mobile|cell|tel|fax|msisdn")
 _LABELED_PHONE_BODY = (
     r"(?:"
-    r"(?:\+|00-?)?(?:\([0-9]{1,5}\)-?[0-9]{1,12}|[0-9]{1,5}(?:\([0-9]{1,5}\)-?[0-9]{1,12})?)(?:-(?:\([0-9]{1,5}\)|[0-9]{1,12})){1,6}"
+    r"(?:(?:\+|00-?)?(?:\([0-9]{1,5}\)-?[0-9]{1,12}|[0-9]{1,5}(?:\([0-9]{1,5}\)-?[0-9]{1,12})?)(?:-(?:\([0-9]{1,5}\)|[0-9]{1,12})){1,6}"
     r"|(?:\+|00\.?)?(?:\([0-9]{1,5}\)\.?[0-9]{1,12}|[0-9]{1,5})(?:\.(?:\([0-9]{1,5}\)|[0-9]{1,12})){1,6}"
-    r"|(?:\+|00 ?)?(?:\([0-9]{1,5}\)[0-9]{0,12}|[0-9]{1,5})(?: (?:\([0-9]{1,5}\)[0-9]{0,12}|[0-9]{1,12})){1,6}(?:-[0-9]{1,12}){0,5}"
-    r"|\+?[0-9]{7,15}"
+    r"|(?:\+|00 ?)?(?:\([0-9]{1,5}\)[0-9]{0,12}|[0-9]{1,5})(?: (?:\([0-9]{1,5}\)[0-9]{0,12}|[0-9]{1,12})){1,6}(?:-[0-9]{1,12}){0,5})"
+    r"(?:(?:[ \t]?(?:x|ext\.?)[ \t]?|;ext=)[0-9]{1,6})?(?![A-Za-z0-9_/:-]|\.[0-9])"
+    r"|\+?[0-9]{7,15}(?:(?:[ \t]?(?:x|ext\.?)[ \t]?|;ext=)[0-9]{1,6})?(?![A-Za-z0-9_-]|\.[0-9])"
     r")"
-    r"(?:(?:[ \t]?(?:x|ext\.?)[ \t]?|;ext=)[0-9]{1,6})?"
 )
 LABELED_PHONE = re.compile(
     rf"(?<![A-Za-z0-9_-]){_PHONE_FIELD}(?:[ \t]*[:=][ \t]*|://)"
-    rf"""["'`]?({_LABELED_PHONE_BODY})(?![A-Za-z0-9_/:-]|\.[0-9])""",
+    rf"""["'`]?({_LABELED_PHONE_BODY})""",
     re.IGNORECASE,
 )
 _CARD_CONTEXT_BEFORE = re.compile(
@@ -459,6 +459,7 @@ def _collect(
                     out.append((s, e, "CARD", conf, "luhn"))
 
     phone_key = key_info.is_phone
+    merged_cov: tuple[tuple[int, int], ...] | list[tuple[int, int]] | None = None
     # PHONE regex requires either a phone separator/prefix (+, (, space, ., -) or a leading 0.
     if phone_key or (
         (not text.isdigit() or text[0] == "0")
@@ -471,9 +472,10 @@ def _collect(
             or "0" in text
         )
     ):
-        merged_cov = _merge_intervals(covered) if covered and not phone_key else ()
+        if covered and not phone_key:
+            merged_cov = _merge_intervals(covered)
         cov_i = 0
-        cov_n = len(merged_cov)
+        cov_n = len(merged_cov) if merged_cov else 0
         phone_pat = _PHONE_ASCII if is_ascii else PHONE
         for m in phone_pat.finditer(text):
             s, e = m.start(), m.end()
@@ -496,10 +498,21 @@ def _collect(
                 out.append((s, e, "PHONE", conf, "phonenumbers"))
 
     if (has_colon or "=" in text) and _PHONE_HINT.search(lower) is not None:
+        if covered and merged_cov is None:
+            merged_cov = _merge_intervals(covered)
+        cov_i = 0
+        cov_n = len(merged_cov) if merged_cov else 0
         for labeled in LABELED_PHONE.finditer(text):
             start, end = labeled.span(1)
-            if covered and any(cs <= start and end <= ce for cs, ce in covered):
-                continue
+            if cov_n:
+                while cov_i < cov_n and merged_cov[cov_i][1] <= start:
+                    cov_i += 1
+                if (
+                    cov_i < cov_n
+                    and merged_cov[cov_i][0] <= start
+                    and end <= merged_cov[cov_i][1]
+                ):
+                    continue
             if conf := _phone(labeled.group(1), True):
                 out.append((start, end, "PHONE", conf, "phonenumbers"))
 
@@ -662,8 +675,12 @@ def _card(
 
 
 def _phone(value: str, phone_key: bool) -> float:
+    has_ext = False
     if "x" in value or "X" in value:
-        value = EXTENSION.sub("", value)
+        stripped = EXTENSION.sub("", value)
+        if stripped != value:
+            has_ext = True
+            value = stripped
     if _SINGLE_LEAD_DIGIT.match(value) and not (
         phone_key and _SINGLE_LEAD_PHONE.match(value)
     ):
@@ -697,7 +714,7 @@ def _phone(value: str, phone_key: bool) -> float:
         return 0.0  # bare digit runs are IDs, counts and timestamps; a trunk 0 marks a national number
     dotted_non_zero = False
     dotted_lens: tuple[int, ...] = ()
-    if not is_digits and "." in value:
+    if not is_digits and not has_ext and "." in value:
         parts = value.split(".")
         if all(p.isdigit() for p in parts):
             dotted_lens = tuple(len(p) for p in parts)
