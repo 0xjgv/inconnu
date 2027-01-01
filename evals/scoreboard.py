@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -30,6 +31,7 @@ FALSE_REDACTION_WEIGHT = 1  # One unnecessarily redacted negative row is the cos
 
 TIMING_LIMITS = {"batch": 1.15, "p99": 1.25}
 TIMING_PAIRS = 5
+TIMING_ROUNDS = 10
 
 # The gates compare with this detector. Update it after accepting a cost or banking a speedup.
 BASELINE = "ca2b0ce193c9cfec4964e9054524fb919ba5286b"
@@ -149,30 +151,73 @@ def detector_tree(revision, working=False):
         yield source
 
 
-def worker(task, corpus, source):
+def worker_process(task, corpus, source):
     # Historical imports and detector caches must not come from the active editable install.
-    return json.loads(
-        subprocess.check_output(
-            [
-                sys.executable,
-                str(Path(__file__).resolve()),
-                task,
-                str(corpus),
-                str(source),
-            ],
-            cwd=source,
-            env={
-                **os.environ,
-                "PYTHONHASHSEED": "0",
-                "PYTHONPATH": os.pathsep.join(map(str, (source, ROOT))),
-            },
-        )
-    )
+    return {
+        "args": [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            task,
+            str(corpus),
+            str(source),
+        ],
+        "cwd": source,
+        "env": {
+            **os.environ,
+            "PYTHONHASHSEED": "0",
+            "PYTHONPATH": os.pathsep.join(map(str, (source, ROOT))),
+        },
+    }
+
+
+@contextmanager
+def latency_worker(corpus, source):
+    """Yield a function that times one round in a process running the detector at source."""
+    with subprocess.Popen(
+        **worker_process("_latency", corpus, source),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as process:
+
+        def time_round():
+            process.stdin.write("\n")
+            process.stdin.flush()
+            return json.loads(process.stdout.readline())
+
+        process.stdout.readline()  # imports and warm-up are done
+        yield time_round
+
+
+def serve_latency(records):
+    """Time one round for each line on stdin."""
+    from evals.run import query_batch
+    from inconnu import redact, redact_batch
+
+    cells = [(r["text"], r["key"]) for r in records if len(r["text"]) < 200]
+    texts, keys = query_batch(records)
+    for text, key in cells[:200]:
+        redact(text, key=key)  # warm caches
+    fastest = [float("inf")] * len(cells)
+    print("ready", flush=True)
+    for _ in sys.stdin:
+        for i, (text, key) in enumerate(cells):
+            started = time.perf_counter_ns()
+            redact(text, key=key)
+            fastest[i] = min(fastest[i], time.perf_counter_ns() - started)
+        started = time.perf_counter_ns()
+        redact_batch(texts, keys)
+        batch = time.perf_counter_ns() - started
+        # Each cell's fastest time so far leaves out interruptions by other programs.
+        p99 = statistics.quantiles(fastest, n=100)[98]
+        print(json.dumps({"p99": p99 / 1e3, "batch": batch / 1e9}), flush=True)
 
 
 def snapshot(corpus, revision, *, working=False):
     with detector_tree(revision, working) as source:
-        data = worker("_measure", corpus, source)
+        data = json.loads(
+            subprocess.check_output(**worker_process("_measure", corpus, source))
+        )
     manifest = (
         (ROOT / "pyproject.toml").read_text()
         if working
@@ -184,11 +229,25 @@ def snapshot(corpus, revision, *, working=False):
 def paired_timing(corpus, revision, baseline, *, working=False):
     samples = []
     with detector_tree(baseline) as base, detector_tree(revision, working) as candidate:
-        sources = {"base": base, "candidate": candidate}
         for i in range(TIMING_PAIRS):
-            order = ("base", "candidate") if i % 2 == 0 else ("candidate", "base")
+            rounds = {"base": [], "candidate": []}
+            with (
+                latency_worker(corpus, base) as time_base,
+                latency_worker(corpus, candidate) as time_candidate,
+            ):
+                timers = {"base": time_base, "candidate": time_candidate}
+                # CPU speed drifts within seconds, so the detectors take turns every round.
+                for j in range(TIMING_ROUNDS):
+                    for name in sorted(timers, reverse=(i + j) % 2 == 1):
+                        rounds[name].append(timers[name]())
             samples.append(
-                {name: worker("_latency", corpus, sources[name]) for name in order}
+                {
+                    name: {
+                        "p99": times[-1]["p99"],
+                        "batch": statistics.median(t["batch"] for t in times),
+                    }
+                    for name, times in rounds.items()
+                }
             )
     return samples
 
@@ -209,13 +268,15 @@ def latency_gate(samples):
     for metric, limit in TIMING_LIMITS.items():
         median, low, high = ratio_summary(samples, metric)
         # Compare unrounded ratios, tolerating floating point error at the equality boundary.
-        unstable |= high - low > limit - 1 + 1e-12
-        within &= median <= limit + 1e-12
+        if low <= limit + 1e-12 and high - low > limit - 1 + 1e-12:
+            unstable = True
+        else:
+            within &= median <= limit + 1e-12
     detail = ", ".join(
         f"{metric} {timing_text(samples, metric)} (limit {limit:.2f}×)"
         for metric, limit in TIMING_LIMITS.items()
     )
-    return (None if unstable else within), detail
+    return (None if unstable and within else within), detail
 
 
 def verdict(flag):
@@ -428,16 +489,6 @@ if __name__ == "__main__":
         if sys.argv[1] == "_measure":
             print(json.dumps(measure(records)))
         else:
-            from evals.run import latency
-
-            times = latency(records)
-            print(
-                json.dumps(
-                    {
-                        "p99": times["cell_us"]["p99"],
-                        "batch": times["batch_10k"]["seconds_median_of_5"],
-                    }
-                )
-            )
+            serve_latency(records)
     else:
         sys.exit(main())

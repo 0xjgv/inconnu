@@ -1,3 +1,4 @@
+import json
 from copy import deepcopy
 
 import pytest
@@ -202,22 +203,59 @@ def test_holdout_uses_one_fresh_sample_for_all_versions_and_does_not_append(
     assert md.read_bytes() == original
 
 
-def test_spread_takes_precedence_and_pair_order_alternates(monkeypatch, tmp_path):
+def test_detectors_take_turns_every_round(monkeypatch, tmp_path):
     from contextlib import nullcontext
 
     calls = []
     monkeypatch.setattr(board, "detector_tree", lambda rev, *a: nullcontext(rev))
+    monkeypatch.setattr(board, "TIMING_PAIRS", 2)
+    monkeypatch.setattr(board, "TIMING_ROUNDS", 3)
 
-    def timing(task, corpus, rev):
-        assert task == "_latency" and corpus == tmp_path
-        calls.append(rev)
-        return {"p99": 100, "batch": 1.0}
+    def latency_worker(corpus, rev):
+        assert corpus == tmp_path
+        times = iter([(9, 1.0), (8, 5.0), (7, 2.0)])
 
-    monkeypatch.setattr(board, "worker", timing)
+        def time_round():
+            calls.append(rev)
+            p99, batch = next(times)
+            return {"p99": p99, "batch": batch}
+
+        return nullcontext(time_round)
+
+    monkeypatch.setattr(board, "latency_worker", latency_worker)
     samples = board.paired_timing(tmp_path, "B", "A")
-    assert "".join(calls) == "ABBAABBAAB"
-    for pair in samples:
-        pair["candidate"]["batch"] = 1.16
-    assert board.latency_gate(samples)[0] is False
-    samples[0]["candidate"]["batch"] = 1.4
-    assert board.latency_gate(samples)[0] is None
+    assert "".join(calls) == "ABBAAB" + "BAABBA"
+    assert (
+        samples == [dict.fromkeys(("base", "candidate"), {"p99": 7, "batch": 2.0})] * 2
+    )
+
+
+def test_latency_worker_times_each_round(tmp_path):
+    corpus = tmp_path / "dev"
+    corpus.write_text(
+        "".join(
+            json.dumps({"text": text, "key": None, "category": category}) + "\n"
+            for text, category in (("hello", "neg:prose"), ("a@b.co", "pos:EMAIL"))
+        )
+    )
+    with board.latency_worker(corpus, board.ROOT) as time_round:
+        rounds = [time_round(), time_round()]
+    assert all(r["p99"] > 0 and r["batch"] > 0 for r in rounds)
+
+
+@pytest.mark.parametrize(
+    ("batch", "p99", "verdict"),
+    [
+        ([1.16] * 5, [1] * 5, False),
+        ([1.0, 1.16, 1.16, 1.16, 1.16], [1] * 5, None),  # wide, and crosses the limit
+        ([4.5, 4.8, 4.8, 4.8, 5.1], [1] * 5, False),  # wide, but all over the limit
+        ([1.16] * 5, [0.9, 1, 1, 1, 1.2], False),  # a failure outranks an unstable p99
+        ([1] * 5, [0.9, 1, 1, 1, 1.2], None),
+    ],
+)
+def test_latency_verdicts(batch, p99, verdict):
+    samples = [
+        {"base": {"batch": 1, "p99": 1}, "candidate": {"batch": b, "p99": p}}
+        for b, p in zip(batch, p99, strict=True)
+    ]
+    assert board.latency_gate(samples)[0] is verdict
