@@ -158,6 +158,23 @@ def type_precision(result: dict, kind: str) -> float | None:
     return hits / total if total else None
 
 
+def query_batch(records) -> tuple[list, list]:
+    """Texts and keys of 10k cells shaped like a query result (mostly clean cells)."""
+    rng = random.Random(7)
+    short = [r for r in records if len(r["text"]) < 200]
+    negatives = [
+        (r["text"], r["key"]) for r in short if r["category"].startswith("neg:")
+    ]
+    positives = [
+        (r["text"], r["key"]) for r in short if r["category"].startswith("pos:")
+    ]
+    batch = [
+        rng.choice(positives) if rng.random() < 0.05 else rng.choice(negatives)
+        for _ in range(10_000)
+    ]
+    return [t for t, _ in batch], [k for _, k in batch]
+
+
 def latency(records) -> dict:
     """Per cell (<200 chars), per KB, and a 10k-cell batch shaped like a query result (mostly clean cells)."""
     cells = [(r["text"], r["key"]) for r in records if len(r["text"]) < 200]
@@ -178,19 +195,7 @@ def latency(records) -> dict:
                 / 1e3
                 / (len(r["text"].encode()) / 1024)
             )
-    rng = random.Random(7)
-    short = [r for r in records if len(r["text"]) < 200]
-    negatives = [
-        (r["text"], r["key"]) for r in short if r["category"].startswith("neg:")
-    ]
-    positives = [
-        (r["text"], r["key"]) for r in short if r["category"].startswith("pos:")
-    ]
-    batch = [
-        rng.choice(positives) if rng.random() < 0.05 else rng.choice(negatives)
-        for _ in range(10_000)
-    ]
-    texts, keys = [t for t, _ in batch], [k for _, k in batch]
+    texts, keys = query_batch(records)
     runs = []
     for _ in range(5):
         started = time.perf_counter()
