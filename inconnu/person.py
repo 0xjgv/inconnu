@@ -157,7 +157,7 @@ _AMBIGUOUS_TECH_WORDS = frozenset("spring cloud boot kafka edge branch".split())
 # Software vendor words with zero overlap with _FIRST_NAMES or _SURNAMES.
 _TECH_VENDOR_WORDS = frozenset("apache google".split())
 _SURNAME_PREFIX = re.compile(
-    r"^(?:Mc|Mac|De|Di|La|Le|Van|Von|Fitz|Du|St|O|Al|El|Ben|N|D)[A-Z][a-z]+(?:[A-Z][a-z]+)*$|^(?:Mc|Mac|Van|Von|De|Di|Du|La|Le|Fitz)[A-Z]{3,}$"
+    r"^(?:Mc|Mac|De|Di|La|Le|Van|Von|Fitz|Du|St|O|Al|El|Ben|N|D)(?:(?:[A-Z][a-z]+)+|[A-Z]{3,})$"
 )
 _CAP_PART = re.compile(r"[A-Z][a-z]+")
 _DIGIT_OR_ACRONYM = re.compile(r"\d|[A-Z]{2}")
@@ -204,7 +204,7 @@ def _common(word: str) -> bool:
 def _is_mixed_surname(tok: str) -> bool:
     """AlMansoori, MacLeòid: accents are dropped and case is kept."""
     plain = unicodedata.normalize("NFKD", tok).encode("ascii", "ignore").decode()
-    return _SURNAME_PREFIX.match(plain) is not None
+    return not tok.isupper() and _SURNAME_PREFIX.match(plain) is not None
 
 
 def _is_tech_shape(tok: str) -> bool:
@@ -213,7 +213,7 @@ def _is_tech_shape(tok: str) -> bool:
     return not tok.isupper() and any(
         any(c.isupper() for c in p[1:]) and not _is_mixed_surname(p)
         for p in _TECH_TOKEN_SPLIT.split(tok)
-        if p.strip("()") not in _DEGREES
+        if not p.isupper() and p.strip("()") not in _DEGREES
     )
 
 

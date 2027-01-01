@@ -197,6 +197,8 @@ def test_product_before_a_computing_noun_stays_visible(text, key):
         "Kwame DSouza",
         "Saoirse McLOUGHLIN",
         "Lars VanDENBERG",
+        "Khalid AlMANSOORI",
+        "Kwame Mensah-BOATENG",
         "Dr. JiHoon Yeo",
         "AbdulRehman Qureshi PhD",
         "Kwame Mensah BSc(Hons)",
