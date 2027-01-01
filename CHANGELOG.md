@@ -42,7 +42,7 @@ Fixed
 - SSNs written in non-ASCII digits are validated like ASCII ones.
 - Phone numbers are no longer kept in a process-wide cache.
 - Single-dot decimal numbers (coordinates, amounts, floats in text and JSON) and CalVer/build strings (`2024.11.25.1145`) stay visible without a phone key or label, while dotted national phone formats stay redacted.
-- Product and technical names (such as `Spring Boot`, `Google Cloud`, and CamelCase or technical labels in `name` columns) stay visible instead of reading as `[PERSON]`, while people whose names share product words remain redacted.
+- Product and technical names (such as `Spring Boot`, `Google Cloud`, and labels with digits, acronyms or two CamelCase words in `name` columns) stay visible instead of reading as `[PERSON]`, while people whose names share product words remain redacted.
 
 ## 0.2.0 (2026-11-19)
 
