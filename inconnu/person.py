@@ -156,7 +156,10 @@ _NON_PERSON_NAME_WORDS = frozenset(
 _AMBIGUOUS_TECH_WORDS = frozenset("spring cloud boot kafka edge branch".split())
 # Software vendor words with zero overlap with _FIRST_NAMES or _SURNAMES.
 _TECH_VENDOR_WORDS = frozenset("apache google".split())
-_MIXED_SURNAME_PART = re.compile(r"^(?:Mc|Mac|De|Di|La|Le)[A-Z][a-z]+$")
+_SURNAME_PREFIX = re.compile(
+    r"^(?:Mc|Mac|De|Di|La|Le|Van|Von|Fitz|Du|St|O)[A-Z][a-z]+(?:[A-Z][a-z]+)*$"
+)
+_CAP_PART = re.compile(r"[A-Z][a-z]+")
 _TECH_TOKEN_SPLIT = re.compile(r"[-'’]")
 _PROSE_LEADIN = frozenset(
     "hi dear thanks thank hello hey contact ask call email ping notify notified escalated from by to cc meeting review approved".split()
@@ -173,7 +176,7 @@ def wordlist(resource: str) -> frozenset[str]:
 _FIRST_NAMES = wordlist("first_names.txt")
 _SURNAMES = wordlist("surnames.txt")
 _CODE_WORDS = wordlist("code_words.txt")
-_COMPUTING_NOUNS = (_NON_PERSON_NAME_WORDS | TEAM_NOUNS | _TRAILING_UI_FOLD) - _SURNAMES
+_COMPUTING_NOUNS = (_NON_PERSON_NAME_WORDS | _TRAILING_UI_FOLD) - _SURNAMES
 
 
 def _fold(word: str) -> str:
@@ -198,8 +201,24 @@ def _is_tech_shape(tok: str) -> bool:
     if any(c.isdigit() for c in tok):
         return True
     return not tok.isupper() and any(
-        any(c.isupper() for c in p[1:]) and _MIXED_SURNAME_PART.match(p) is None
+        any(c.isupper() for c in p[1:]) and _SURNAME_PREFIX.match(p) is None
         for p in _TECH_TOKEN_SPLIT.split(tok)
+    )
+
+
+def _has_name_evidence(tok: str) -> bool:
+    c = tok.strip(",.;:()\"'’")
+    if (
+        _in_set(c, _FIRST_NAMES)
+        or _in_set(c, _SURNAMES)
+        or _SURNAME_PREFIX.match(c) is not None
+    ):
+        return True
+    parts = _CAP_PART.findall(c)
+    return (
+        len(parts) >= 2
+        and "".join(parts) == c
+        and all(_in_set(p, _FIRST_NAMES) or _in_set(p, _SURNAMES) for p in parts)
     )
 
 
@@ -214,11 +233,13 @@ def _is_computing_noun(word: str) -> bool:
 
 
 def _is_product_phrase(words: list[str], tokens: list[str] | None = None) -> bool:
+    if len(words) < 2:
+        return False
     if (
         tokens
         and len(tokens) <= 5
         and any(_is_tech_shape(t) for t in tokens)
-        and not any(_in_set(t, _FIRST_NAMES) or _in_set(t, _SURNAMES) for t in tokens)
+        and not any(_has_name_evidence(t) for t in tokens)
     ):
         return True
     if _is_computing_noun(words[-1]):
@@ -731,11 +752,12 @@ _ZH_NON_NAMES = frozenset(
     "黎明 桥梁 夏天 夏季 付款 付费 谢谢 感谢 陆续 陆地 黄金 黄色 石油 石头 团队 團隊 部门 "
     "系统 平台 服务 公司 集团 中心 这位 那位 一位 各位 某位 语文 数学 英语 物理 化学 地理 "
     "音乐 体育 美术 老师 同学 大家 客户 用户 "
+    "未知 暂无 待定 空缺 未填 未填写 未指定 不详 匿名 保密 "
     "武汉 苏州 郑州 沈阳 石家庄 徐州 金华 江门 唐山 黄山 江苏 江西 陕西 "
     "北京 上海 广州 深圳 成都 重庆 杭州 南京 西安 天津 长沙 青岛 宁波 无锡 "
     "合肥 昆明 大连 福州 厦门 济南 温州 太原 南昌 贵阳 南宁 香港 澳门 台湾".split()
 )
-_ZH_BAD_PRE = "这位|那位|一位|各位|某位|老|小|大|贵|尊|本|该"
+_ZH_BAD_PRE = "这位|那位|一位|各位|某位|请通知|通知|联系|感谢|关于|请问|请找|请向|请给"
 _ZH_PRE = "由|请|让|叫|找|向|给|通知|联系|感谢|关于|今天|昨天|刚才|随后"
 _ZH_VERBS = (
     "提交|审批|批准|审核|审查|确认|回复|发送|转发|合并|修复|解决|关闭|打开|创建|更新|修改|删除|"
@@ -752,9 +774,10 @@ _JA_SURNAMES = frozenset(_JA_SUR_STR.split("|"))
 _JA_NON_NAMES = frozenset(
     "お客 皆 お父 お母 お兄 お姉 おじ おば お子 奥 神 王 御社 貴社 本社 当社 弊社 担当 "
     "担当者 店員 大家 社長 部長 課長 係長 店長 役員 社員 会員 顧客 取引先 関係 疲れ 苦労 "
-    "世話 陰 お陰 お疲れ ご苦労 お世話 お待たせ ご馳走 各位 ご担当 ご担当者 関係各位 高速道路".split()
+    "世話 陰 お陰 お疲れ ご苦労 お世話 お待たせ ご馳走 各位 ご担当 ご担当者 関係各位 高速道路 "
+    "未定 不明 未入力 未設定 未確認 匿名 非公開 無し".split()
 )
-_JA_PART = "が|は|を|に|の|で|へ|と|も|から|まで|より|たち|達"
+_JA_PART = "が|は|を|に|の|で|へ|と|も|から|まで|より|たち|達|宛|方"
 _JA_VERBS = (
     "承認|確認|修正|対応|提出|報告|送信|返信|作成|更新|削除|公開|完了|解決|署名|"
     "レビュー|デプロイ|マージ|担当|申請|連絡|質問|依頼"
@@ -766,7 +789,8 @@ _CJK_LABELS = (
 _CJK_ORG_SUFFIX = tuple(
     "团队 團隊 チーム グループ システム 会社 株式会社 公司 集团 部门 部門 中心 系统 平台 服务 "
     "大学 学校 病院 医院 銀行 银行 道路 高速 王国 政府 協会 协会 担当 担当者 各位 社長 部長 "
-    "課長 係長 店長 役員 社員 会員 顧客 県 府 市 東京都".split()
+    "課長 係長 店長 役員 社員 会員 顧客 県 府 市 東京都 "
+    "駅 役所 株 店 校 園 庁 署 館 神社 ビル ホテル 高校 中学 小学".split()
 )
 _KO_SUR_STR = (
     "김이박최정강조윤장임한오서신권황안송전홍유고문양손배백허남심노하곽성차주류"
@@ -780,6 +804,9 @@ _KO_NON_NAMES = frozenset(
     "관리자 담당자 사용자 운영자 개발자 작성자 신청자 수신자 발신자 여러분 김치 이것 "
     "이용자 방문자 가입자 구매자 판매자 참여자 참가자 구독자 소비자 제공자 요청자 승인자 검토자 "
     "결제자 지원자 후보자 당사자 관계자 책임자 보호자 대리자 "
+    "신청인 대리인 수취인 발신인 수신인 보증인 증인 본인 타인 성인 법인 외국인 내국인 일반인 "
+    "임원 사원 대원 요원 연구원 공무원 상담원 승객 학생 대학생 "
+    "없음 미정 미상 미입력 미확인 해당없음 비공개 익명 공란 미지정 알수없음 테스트 임시 기본값 "
     "그것 저것 정보 정부 이메일 인터넷 이미지 이벤트 인프라 박물관 강아지 한국어 문서 "
     "서명 안내 오류 시스템 서비스 컴퓨터 데이터 팀 부서 그룹 회사 센터 기관 "
     "서울 부산 대구 인천 광주 대전 울산 세종 제주 수원 성남 고양 용인 청주 전주 창원 "
@@ -805,6 +832,7 @@ _AR_NON_NAMES = frozenset(
     "فريق قسم شركة مؤسسة إدارة وزارة هيئة بنك جامعة مستشفى مدينة دولة مملكة جمهورية "
     "حكومة مجلس لجنة مكتب مركز نظام خدمة منصة تقرير ملف سجل خبر "
     "غير لا مجهول فارغ متوفر متاح موجود محدد معروف ينطبق يوجد بلا بدون قريبا قريباً "
+    "تحديده تحديدها مسجل مذكور وارد مفقود محذوف ملغي مجهولة متوفرة متاحة "
     "مؤقت افتراضي تجريبي اختبار مستخدم عميل زائر ضيف مدير مشرف".split()
 )
 _AR_LABELS = "الاسم|المسؤول|المراجع|المؤلف|المرسل|المستلم|مقدم الطلب"
@@ -817,6 +845,7 @@ _AR_VERBS_STR = (
 _AR_STOP_STR = (
     _AR_VERBS_STR
     + "|في|من|إلى|على|عن|مع|أن|إن|قد|تم|قام|هو|هي|هذا|هذه|التي|الذي|و|أو|ثم|لكن|كما|حيث|بعد|قبل|خلال|عند|حتى"
+    + "|لم|لن|ليس|ليست|يتم|تتم|يوجد|توجد|يذكر|تذكر"
 )
 _CYR_NON_NAMES = frozenset(
     "команда группа отдел служба министерство правительство департамент управление агентство "
@@ -848,7 +877,7 @@ _NON_LATIN = re.compile(
     r"[\u0370-\u04ff\u0600-\u06ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
 )
 _H, _JK, _G = r"\u4e00-\u9fff", r"\u3005\u4e00-\u9fff", r"\uac00-\ud7af"
-_JA_SUR_NAME = rf"(?:{_JA_SUR_STR})[{_JK}]{{1,3}}|[{_H}]々[{_H}][{_H}]{{1,2}}"
+_CJK_HON_SFX = rf"(?:(?<![仕模態紋])様|さん|氏|殿)(?=$|[\s、。，．！？,.!?）)」]|{_JA_PART})|先生|女士|小姐"
 _CYR_W = r"[А-ЯЁІЇЄҐ][а-яёіїєґ]{1,24}(?:-[А-ЯЁІЇЄҐ][а-яёіїєґ]{1,24})?"
 _CYR_PAT = r"[А-ЯЁІЇЄҐ][а-яёіїєґ]{2,20}(?:[оеь]вич[ауе]?|[оеь]вичем|[оеь]вн[аыеу]|[оеь]вной|иничн[аыеу]|ичн[аыеу])"
 _EL_W = r"[Α-ΩΆΈΉΊΌΎΏ][α-ωάέήίόύώΐΰϊϋς]{1,24}(?:-[Α-ΩΆΈΉΊΌΎΏ][α-ωάέήίόύώΐΰϊϋς]{1,24})?"
@@ -907,10 +936,10 @@ _NL_RULES = [
         (
             r"[\u3040-\u30ff\u3400-\u9fff]",
             (
-                rf"(?:{_CJK_LABELS})[ \t]*[：:][ \t]*({_JA_SUR_NAME}|[{_JK}]{{1,3}}[ \t\u3000][{_JK}\u3040-\u30ff]{{1,4}}|[{_JK}]{{2,4}}(?![{_JK}]))",
-                rf"({_JA_SUR_NAME}|[{_JK}]{{1,3}}[ \t\u3000][{_JK}\u3040-\u30ff]{{1,4}}|[{_JK}]{{2,4}})(?:(?<![仕模態紋])様|さん|氏|殿)(?=$|[\s、。，．！？,.!?）)」]|{_JA_PART})",
-                rf"(?:^|[^{_H}]|{_ZH_PRE})(?!(?:{_ZH_BAD_PRE}))([{_H}]{{2,4}}|[{_ZH_SUR_STR}])(?:先生|女士|小姐)",
-                rf"(?:^|[^{_H}]|{_ZH_PRE})((?:[{_ZH_SUR_STR}][{_H}]{{1,2}}?|(?:{_ZH_CSUR})[{_H}]{{1,2}}?)(?<![的了在是有和与对向给已刚将曾正未不可]))(?=(?:已|已经|刚刚)?(?:{_ZH_VERBS}))",
+                rf"(?:{_CJK_LABELS})[ \t]*[：:][ \t]*([{_JK}]{{1,3}}[ \t\u3000][{_JK}\u3040-\u30ff]{{1,4}}|[{_JK}]{{2,5}}?)(?=$|[^{_JK}\u30a0-\u30ff]|{_CJK_HON_SFX})",
+                rf"(?<![{_JK}])(?!(?:{_ZH_BAD_PRE}))([{_JK}]{{1,3}}[ \t\u3000][{_JK}\u3040-\u30ff]{{1,4}}|[{_JK}]{{2,5}}|[{_ZH_SUR_STR}](?=先生|女士|小姐))(?:{_CJK_HON_SFX})",
+                rf"(?:请通知|通知|联系|感谢|关于|请问|请找|请向|请给)(?!(?:{_ZH_BAD_PRE}))([{_H}]{{2,4}}|[{_ZH_SUR_STR}])(?:先生|女士|小姐)",
+                rf"(?:^|[^{_H}]|{_ZH_PRE})((?:[{_ZH_SUR_STR}][{_H}]{{1,2}}?|(?:{_ZH_CSUR})[{_H}]{{1,2}}?)(?<![的了在是有和与对向给已将曾正未不可]))(?=(?:已|已经|刚刚)?(?:{_ZH_VERBS}))",
                 rf"(?:^|[^{_JK}])((?:{_JA_SUR_STR})[{_JK}]{{1,2}})(?:が|は)[^。！？\n]{{0,24}}(?:{_JA_VERBS})(?!され)",
             ),
             _is_cjk_name,
