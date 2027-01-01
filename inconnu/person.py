@@ -157,7 +157,7 @@ _AMBIGUOUS_TECH_WORDS = frozenset("spring cloud boot kafka edge branch".split())
 # Software vendor words with zero overlap with _FIRST_NAMES or _SURNAMES.
 _TECH_VENDOR_WORDS = frozenset("apache google".split())
 _SURNAME_PREFIX = re.compile(
-    r"^(?:Mc|Mac|De|Di|La|Le|Van|Von|Fitz|Du|St|O)[A-Z][a-z]+(?:[A-Z][a-z]+)*$"
+    r"^(?:Mc|Mac|De|Di|La|Le|Van|Von|Fitz|Du|St|O|Al|El|Ben)[A-Z][a-z]+(?:[A-Z][a-z]+)*$"
 )
 _CAP_PART = re.compile(r"[A-Z][a-z]+")
 _TECH_TOKEN_SPLIT = re.compile(r"[-'’]")
@@ -197,22 +197,24 @@ def _common(word: str) -> bool:
     return _fold(word) in _CODE_WORDS
 
 
+def _is_mixed_surname(tok: str) -> bool:
+    """AlMansoori, MacLeòid: accents are dropped and case is kept."""
+    plain = unicodedata.normalize("NFKD", tok).encode("ascii", "ignore").decode()
+    return _SURNAME_PREFIX.match(plain) is not None
+
+
 def _is_tech_shape(tok: str) -> bool:
     if any(c.isdigit() for c in tok):
         return True
     return not tok.isupper() and any(
-        any(c.isupper() for c in p[1:]) and _SURNAME_PREFIX.match(p) is None
+        any(c.isupper() for c in p[1:]) and not _is_mixed_surname(p)
         for p in _TECH_TOKEN_SPLIT.split(tok)
     )
 
 
 def _has_name_evidence(tok: str) -> bool:
     c = tok.strip(",.;:()\"'’")
-    if (
-        _in_set(c, _FIRST_NAMES)
-        or _in_set(c, _SURNAMES)
-        or _SURNAME_PREFIX.match(c) is not None
-    ):
+    if _in_set(c, _FIRST_NAMES) or _in_set(c, _SURNAMES) or _is_mixed_surname(c):
         return True
     parts = _CAP_PART.findall(c)
     return (
@@ -775,6 +777,7 @@ _JA_NON_NAMES = frozenset(
     "お客 皆 お父 お母 お兄 お姉 おじ おば お子 奥 神 王 御社 貴社 本社 当社 弊社 担当 "
     "担当者 店員 大家 社長 部長 課長 係長 店長 役員 社員 会員 顧客 取引先 関係 疲れ 苦労 "
     "世話 陰 お陰 お疲れ ご苦労 お世話 お待たせ ご馳走 各位 ご担当 ご担当者 関係各位 高速道路 "
+    "本人 契約者 利用者 申込者 購入者 参加者 受取人 "
     "未定 不明 未入力 未設定 未確認 匿名 非公開 無し".split()
 )
 _JA_PART = "が|は|を|に|の|で|へ|と|も|から|まで|より|たち|達|宛|方"
@@ -790,6 +793,7 @@ _CJK_ORG_SUFFIX = tuple(
     "团队 團隊 チーム グループ システム 会社 株式会社 公司 集团 部门 部門 中心 系统 平台 服务 "
     "大学 学校 病院 医院 銀行 银行 道路 高速 王国 政府 協会 协会 担当 担当者 各位 社長 部長 "
     "課長 係長 店長 役員 社員 会員 顧客 県 府 市 東京都 "
+    "営業所 事務所 研究所 営業部 総務部 人事部 経理部 開発部 技術部 一部 二部 三部 一課 二課 三課 "
     "駅 役所 株 店 校 園 庁 署 館 神社 ビル ホテル 高校 中学 小学".split()
 )
 _KO_SUR_STR = (
@@ -902,6 +906,8 @@ def _cased_pats(w: str, lb: str, tt: str, vb: str, fl: str = "") -> tuple[str, .
 def _is_cjk_name(name: str, req_sur: bool = False) -> bool:
     if name in _ZH_NON_NAMES or name in _JA_NON_NAMES or name.endswith(_CJK_ORG_SUFFIX):
         return False
+    if "的" in name or (name[-1] == "刚" and name[:-1] in _ZH_NON_NAMES):
+        return False
     s = name.replace(" ", "").replace("\u3000", "")
     return not req_sur or (
         (2 <= len(s) <= 3 and s[0] in _ZH_SURNAMES)
@@ -936,9 +942,9 @@ _NL_RULES = [
         (
             r"[\u3040-\u30ff\u3400-\u9fff]",
             (
-                rf"(?:{_CJK_LABELS})[ \t]*[：:][ \t]*([{_JK}]{{1,3}}[ \t\u3000][{_JK}\u3040-\u30ff]{{1,4}}|[{_JK}]{{2,5}}?)(?=$|[^{_JK}\u30a0-\u30ff]|{_CJK_HON_SFX})",
+                rf"(?:{_CJK_LABELS})[ \t]*[：:][ \t]*([{_JK}]{{1,3}}[ \t\u3000](?:(?!{_CJK_HON_SFX})[{_JK}\u3040-\u30ff]){{1,4}}|[{_JK}]{{2,5}}?)(?=$|[^{_JK}\u30a0-\u30ff]|{_CJK_HON_SFX})",
                 rf"(?<![{_JK}])(?!(?:{_ZH_BAD_PRE}))([{_JK}]{{1,3}}[ \t\u3000][{_JK}\u3040-\u30ff]{{1,4}}|[{_JK}]{{2,5}}|[{_ZH_SUR_STR}](?=先生|女士|小姐))(?:{_CJK_HON_SFX})",
-                rf"(?:请通知|通知|联系|感谢|关于|请问|请找|请向|请给)(?!(?:{_ZH_BAD_PRE}))([{_H}]{{2,4}}|[{_ZH_SUR_STR}])(?:先生|女士|小姐)",
+                rf"(?:尊敬的|请通知|通知|联系|感谢|关于|请问|请找|请向|请给)(?!(?:{_ZH_BAD_PRE}))([{_H}]{{2,4}}|[{_ZH_SUR_STR}])(?:先生|女士|小姐)",
                 rf"(?:^|[^{_H}]|{_ZH_PRE})((?:[{_ZH_SUR_STR}][{_H}]{{1,2}}?|(?:{_ZH_CSUR})[{_H}]{{1,2}}?)(?<![的了在是有和与对向给已将曾正未不可]))(?=(?:已|已经|刚刚)?(?:{_ZH_VERBS}))",
                 rf"(?:^|[^{_JK}])((?:{_JA_SUR_STR})[{_JK}]{{1,2}})(?:が|は)[^。！？\n]{{0,24}}(?:{_JA_VERBS})(?!され)",
             ),
@@ -951,7 +957,10 @@ _NL_RULES = [
                 rf"(?<![{_G}])([{_G}]{{2,4}})(?:[ \t]*님|[ \t]+씨|[ \t]*(?:선생님|교수님|박사님))(?=$|[\s,.!?;:)]|{_KO_PART})",
                 rf"(?<![{_G}])((?:[{_KO_SUR_STR}][{_G}]{{2}}|(?:{_KO_CSUR})[{_G}]{{2}}))(?:이|가|은|는|께서)\s+[^.!?\n]{{0,30}}(?:{_KO_VERBS})(?!되었|됐|됩|되)",
             ),
-            lambda n: n not in _KO_NON_NAMES and not n.endswith(_KO_ORG_SUFFIX),
+            lambda n: (
+                n.replace(" ", "") not in _KO_NON_NAMES
+                and not n.endswith(_KO_ORG_SUFFIX)
+            ),
         ),
         (
             r"[\u0400-\u04ff]",

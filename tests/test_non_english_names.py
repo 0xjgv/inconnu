@@ -237,3 +237,42 @@ def test_non_english_names_hard_cases_seeds_1_to_10():
         assert agg[cat]["leaks"] <= limit, cat
     for cat, limit in base_fp.items():
         assert agg[cat]["fp"] <= limit, cat
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "尊敬的女士们、先生们：",
+        "任务刚提交，请稍候。",
+        "連絡先：東京営業所",
+        "担当者：営業第一課",
+        "ご本人様宛にお送りします。",
+        "담당자:해당 없음",
+    ],
+)
+def test_greetings_offices_and_roles_stay_visible(text):
+    assert redact(text) == (text, [])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("尊敬的王丽女士：", "尊敬的[PERSON]女士："),
+        ("李刚提交了申请。", "[PERSON]提交了申请。"),
+        ("阿部様へのご案内。", "[PERSON]様へのご案内。"),
+        (
+            "担当者：田中 太郎先生に確認しました。",
+            "担当者：[PERSON]先生に確認しました。",
+        ),
+        ("担当者：田中 さくら", "担当者：[PERSON]"),
+    ],
+)
+def test_names_beside_honorifics_are_exact(text, expected):
+    assert redact(text)[0] == expected
+
+
+@pytest.mark.parametrize(
+    "name", ["Khalid AlMansoori", "Eilidh MacLeòid", "Noura ElSayed"]
+)
+def test_mixed_case_surnames_are_redacted_in_a_name_column(name):
+    assert redact(name, key="name")[0] == "[PERSON]"
