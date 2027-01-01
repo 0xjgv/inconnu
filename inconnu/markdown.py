@@ -1,4 +1,4 @@
-"""Apply sensitive column context to values in Markdown pipe tables."""
+"""Apply sensitive column context to Markdown, psql and MySQL pipe tables."""
 
 from __future__ import annotations
 
@@ -9,18 +9,20 @@ from ._keys import classify_key
 
 PIPE = re.compile(r"\\[\\|]|(?P<separator>\|)")
 DIVIDER = re.compile(r":?-+:?")
+SQL_DIVIDER = re.compile(r"-+(?:\+-+)+|\+-+(?:\+-+)*\+")
 HEADER_SPACES = re.compile(r"[ -]+")
 _HEADER_FORMAT = re.compile(r"(?<!\w)[`*_]+|[`*_]+(?!\w)")
 
 
-def _cells(line: str) -> list[tuple[int, int]]:
-    start, end = len(line) - len(line.lstrip()), len(line.rstrip())
+def _cells(line: str, *, borderless: bool = False) -> list[tuple[int, int]]:
     pipes = [m.start() for m in PIPE.finditer(line) if m.lastgroup]
     if not pipes:
         return []
-    if pipes[0] != start:
+    start = 0 if borderless else len(line) - len(line.lstrip())
+    end = len(line.rstrip("\r\n")) if borderless else len(line.rstrip())
+    if borderless or pipes[0] != start:
         pipes.insert(0, start - 1)
-    if pipes[-1] != end - 1:
+    if borderless or pipes[-1] != end - 1:
         pipes.append(end)
     return [(left + 1, right) for left, right in zip(pipes, pipes[1:])]
 
@@ -29,12 +31,17 @@ def find(text: str, _key: str | None):
     """Yield additional spans using the detector for each labeled column."""
     headers = []
     columns = []
+    borderless = False
     offset = 0
     for line in text.splitlines(keepends=True):
-        cells = _cells(line)
+        if headers and not columns and SQL_DIVIDER.fullmatch(line.strip()):
+            borderless = not line.lstrip().startswith("+")
+            line = line.replace("+", "|")
+        cells = _cells(line, borderless=borderless)
         if not cells:
             headers = []
             columns = []
+            borderless = False
         elif columns:
             for (start, end), (key, detector) in zip(cells, columns):
                 value = line[start:end]
@@ -64,6 +71,7 @@ def find(text: str, _key: str | None):
                     detector = None
                 columns.append((key, detector))
         else:
+            borderless = False
             headers = [
                 HEADER_SPACES.sub(
                     "_", _HEADER_FORMAT.sub("", line[start:end].strip()).strip()

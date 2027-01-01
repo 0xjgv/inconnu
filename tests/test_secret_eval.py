@@ -32,7 +32,7 @@ def test_secret_categories(counts):
         assert stats["fp"] == stats["leaks"] == 0, (category, stats)
 
 
-@pytest.mark.parametrize("family", ["pgpassword"])
+@pytest.mark.parametrize("family", ["pgpassword", "sql-tables"])
 def test_secret_context_pairs(counts, family):
     positive = counts[f"pos:hard:{family}"]
     negative = counts[f"neg:hard:{family}"]

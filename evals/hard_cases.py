@@ -591,6 +591,34 @@ class HardGen:
                 key=field if keyed else None,
             )
 
+    def sql_tables(self, n: int) -> None:
+        for i in range(n):
+            mysql = i % 2 == 1
+            value = self.s(B62, self.r.randint(8, 16))
+            secret, harmless = self.r.choice(
+                [("password", "job_code"), ("api_key", "release"), ("token", "label")]
+            )
+            team = self.r.choice(["sales", "ops", "billing"])
+            state = self.r.choice(["active", "disabled", "pending"])
+            columns = [("team", team if i % 4 else ""), ("state", state)]
+            columns.insert(self.r.choice([1, 2]), (secret, value))
+            widths = [max(len(key), len(cell)) for key, cell in columns]
+            header = " | ".join(key.ljust(w) for (key, _), w in zip(columns, widths))
+            row = " | ".join(cell.ljust(w) for (_, cell), w in zip(columns, widths))
+            divider = "+".join("-" * (w + 2) for w in widths)
+            if mysql:
+                border = f"+{divider}+"
+                text = f"{border}\n| {header} |\n{border}\n| {row} |\n{border}\n1 row in set (0.00 sec)\n"
+            else:
+                text = f" {header} \n{divider}\n {row}\n(1 row)\n"
+            start = text.index(value)
+            self.add(
+                "pos:hard:sql-tables",
+                text,
+                [(start, start + len(value), "SECRET", "generic")],
+            )
+            self.add("neg:hard:sql-tables", text.replace(secret, harmless, 1))
+
 
 def build(seed: int = 1, per_category: int = 60) -> list[dict]:
     g = HardGen(seed)
@@ -616,6 +644,7 @@ def build(seed: int = 1, per_category: int = 60) -> list[dict]:
     g.unicode_spaced_cards(per_category)
     g.labeled_values(per_category)
     g.pgpassword(per_category)
+    g.sql_tables(per_category)
     return g.records
 
 

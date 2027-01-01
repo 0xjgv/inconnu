@@ -49,8 +49,8 @@ The hook also withholds JSON that repeats a key in one object, because `inconnu`
   does not run.
 - **Other tools.** A tool that the matcher does not name is not redacted. Codex hosted tools, such as WebSearch, do not
   run the hook.
-- **Column names in plain text.** In JSON, a cell is judged by its column. In CSV or `psql` tables only the value
-  counts, so `hunter` in a `password` column stays. Ask for rows as JSON.
+- **CSV column names.** In CSV only the value counts, so `hunter` in a `password` column stays. Ask for JSON
+  or a pipe table with a header and divider, as printed by `psql` or `mysql`.
 - **Telemetry.** Claude Code's telemetry still gets the raw output.
 - **Edits.** The agent sees placeholders. Do not let it write a redacted file back over the original.
 

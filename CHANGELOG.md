@@ -31,6 +31,7 @@ Changed
   so headers such as `SSN`, `Card Number` and `**phoneNumber**` redact their columns.
 
 Fixed
+- Aligned psql and MySQL tables now use the same sensitive column headers as Markdown tables.
 - Passwords in `PGPASSWORD` assignments and JSON environment entries such as
   `{"name":"DB_PASSWORD","value":"hunter2"}` are redacted.
 - `redact_json()` redacts tuples and returns them as lists. It used to return them unredacted, which exposed rows passed
