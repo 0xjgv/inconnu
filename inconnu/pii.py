@@ -137,6 +137,18 @@ NATIONAL_REGIONS = (
     "IN",
 )
 _LUHN_DOUBLE = (0, 2, 4, 6, 8, 1, 3, 5, 7, 9)
+# Dotted PANs use standard card group widths (4.4.4, 4.4.4.4, 4.4.4.4.3, 4.6.5, 4.6.4, 4.4.5),
+# excluding decimals, IP-like runs (1-3 digit octets), and dotted version strings.
+_CARD_DOTTED = re.compile(
+    r"(?<![\w.+-])"
+    r"(?:\d{4}\.\d{4}\.\d{4}(?:\.\d{4}\.\d{1,3}|\.\d{1,4}|\d?)|\d{4}\.\d{6}\.\d{4,5})"
+    r"(?![\w-]|\.\d)"
+)
+_CARD_DOTTED_ASCII = re.compile(
+    r"(?<![A-Za-z0-9_.+-])"
+    r"(?:[0-9]{4}\.[0-9]{4}\.[0-9]{4}(?:\.[0-9]{4}\.[0-9]{1,3}|\.[0-9]{1,4}|[0-9]?)|[0-9]{4}\.[0-9]{6}\.[0-9]{4,5})"
+    r"(?![A-Za-z0-9_-]|\.[0-9])"
+)
 _EMAIL_DOMAIN_CHARS = re.compile(r"[A-Za-z0-9.-]*")
 _EMAIL_UNICODE_DOMAIN_CHARS = re.compile(rf"[\w.{_MARKS}-]*")
 _DOC_BEFORE = re.compile(
@@ -423,6 +435,14 @@ def _collect(
                 if conf >= 0.9:
                     covered.append((s, e))
                 out.append((s, e, "CARD", conf, "luhn"))
+        if has_dot:
+            dotted_pat = _CARD_DOTTED_ASCII if is_ascii else _CARD_DOTTED
+            for m in dotted_pat.finditer(text):
+                s, e = m.span()
+                if conf := _card(m.group(), card_key, text, s, e, non_card_key):
+                    if conf >= 0.9:
+                        covered.append((s, e))
+                    out.append((s, e, "CARD", conf, "luhn"))
 
     phone_key = key_info.is_phone
     # PHONE regex requires either a phone separator/prefix (+, (, space, ., -) or a leading 0.
