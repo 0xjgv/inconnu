@@ -29,3 +29,14 @@ def test_private_pem_next_to_public_pem_is_fully_redacted():
         for separator in ("", "\n"):
             text = public + separator + private + end
             assert redact(text)[0] == public + separator + "[SECRET:private-key]"
+
+
+def test_databricks_and_supabase_tokens_in_prose():
+    for token, kind in [
+        ("dapi" + "a1b2c3d4" * 4, "databricks-token"),
+        ("sbp_" + "01234567" * 5, "supabase-token"),
+    ]:
+        text = f"copy '{token}' to staging"
+        assert redact(text)[0] == f"copy '[SECRET:{kind}]' to staging"
+        for near_miss in (token[:-1], token + "a", "pre" + token):
+            assert redact(near_miss) == (near_miss, [])

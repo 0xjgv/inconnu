@@ -66,6 +66,18 @@ RULES = [
         ("sk-",),
     ),
     (
+        "databricks-token",
+        r"(?<![A-Za-z0-9])dapi[0-9a-fA-F]{32}(?![A-Za-z0-9])",
+        0.99,
+        ("dapi",),
+    ),
+    (
+        "supabase-token",
+        r"(?<![A-Za-z0-9])sbp_[0-9a-fA-F]{40}(?![A-Za-z0-9])",
+        0.99,
+        ("sbp_",),
+    ),
+    (
         "digitalocean-token",
         r"(?<![^\W_])do[opr]_v1_[0-9a-f]{64}(?![0-9A-Za-z])",
         0.99,
@@ -223,7 +235,7 @@ _URL_HOST = re.compile(
 _PROV_CS = re.compile(
     r"\$(?:2|argon2)|_(?:live_|test_)|:AA|do[opr]_v1_|hv[bsr]\.|A(?:3T|BIA|CCA|Iza|KIA|SIA)|bcrypt_"
     r"|g(?:h[oprus]_|ithub_pat_|l(?:cbt-|dt-|p(?:at-|tt-)|rt-))"
-    r"|npm_|p(?:bkdf2_|ypi-)|s(?:crypt\$|k-)|SG\.|whsec_|xox"
+    r"|dapi|npm_|p(?:bkdf2_|ypi-)|s(?:bp_|crypt\$|k-)|SG\.|whsec_|xox"
 )
 _KW_PREFILTER = re.compile(
     r"c(?:ookie|redential)|key|p(?:ass|wd)|s(?:e(?:cret|ssion)|ignature)|token"
@@ -600,6 +612,7 @@ def _collect(
         or "SG." in text
         or "hv" in text
         or "xox" in text
+        or "dapi" in text
     ) and _PROV_CS.search(text) is not None
 
     if has_dot and len(text) >= 15 and (dot_count := text.count(".")) >= 2:

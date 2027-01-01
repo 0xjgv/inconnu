@@ -10,6 +10,7 @@ Removed (breaking)
   description cannot judge that a value is safe to leave.
 
 Added
+- Databricks and Supabase personal access tokens, including tokens pasted into prose.
 - Internationalized email addresses, in Unicode (`mail@пример.рф`, `mail@उदाहरण.भारत`) and punycode
   (`mail@example.xn--p1ai`), and addresses written inside unspaced scripts such as Chinese or Thai.
 - Card numbers grouped with Unicode horizontal spaces.
