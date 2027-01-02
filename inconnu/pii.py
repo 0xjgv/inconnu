@@ -52,11 +52,11 @@ _EMAIL_UNICODE = re.compile(
 )
 # A plus or 00 prefix, then digit groups split by one separator each; contiguous runs only after a prefix.
 PHONE = re.compile(
-    r"(?<![\w+/.:-])(?:(?:\+|00)\d{1,4}[ .-]?(?:\(\d{1,5}\)[ .-]?)?\d{1,12}(?:[ .-]\d{1,10}){0,5}"
+    r"(?<![\w+/.:-])(?:(?:\+|00[ .-]?)\d{1,4}[ .-]?(?:\(\d{1,5}\)[ .-]?)?\d{1,12}(?:[ .-]\d{1,10}){0,5}"
     r"|\(\d{1,5}\)[ .-]?\d{3,10}(?:[ .-]\d{1,10}){0,4}|\d{1,5}(?:[ .-]\d{1,10}){1,5}|0\d{8,11})"
     r"(?:\s?(?:x|ext\.?)\s?\d{1,6})?(?![\w/:-]|\.\d)"
 )
-EXTENSION = re.compile(r"\s?(?:x|ext\.?)\s?\d{1,6}$")
+EXTENSION = re.compile(r"(?:\s?(?:x|ext\.?)\s?|;ext=)\d{1,6}$", re.IGNORECASE)
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b")
 _IBAN_HINT = re.compile(r"[A-Z]{2}\d{2}")
 _CARD_UNICODE_SPACES = r"\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000"
@@ -68,7 +68,7 @@ _CARD_ASCII = re.compile(
     r"(?<![A-Za-z0-9_.+-])[0-9](?:[ -]?[0-9]){11,18}(?![A-Za-z0-9_-]|\.[0-9])"
 )
 _PHONE_ASCII = re.compile(
-    r"(?<![A-Za-z0-9_+/.:-])(?:(?:\+|00)[0-9]{1,4}[ .-]?(?:\([0-9]{1,5}\)[ .-]?)?[0-9]{1,12}(?:[ .-][0-9]{1,10}){0,5}"
+    r"(?<![A-Za-z0-9_+/.:-])(?:(?:\+|00[ .-]?)[0-9]{1,4}[ .-]?(?:\([0-9]{1,5}\)[ .-]?)?[0-9]{1,12}(?:[ .-][0-9]{1,10}){0,5}"
     r"|\([0-9]{1,5}\)[ .-]?[0-9]{3,10}(?:[ .-][0-9]{1,10}){0,4}|[0-9]{1,5}(?:[ .-][0-9]{1,10}){1,5}|0[0-9]{8,11})"
     r"(?:[ \t]?(?:x|ext\.?)[ \t]?[0-9]{1,6})?(?![A-Za-z0-9_/:-]|\.[0-9])"
 )
@@ -90,6 +90,7 @@ _HAS_DIGIT = re.compile(r"\d")
 DATE = re.compile(r"\d{4}([-./ ])\d{1,2}\1\d{1,2}|\d{1,2}([-./ ])\d{1,2}\2\d{2,4}")
 _RETINA_DOMAIN = re.compile(r"\d+x\.")
 _SINGLE_LEAD_DIGIT = re.compile(r"\(?\d(?:\D|$)")
+_SINGLE_LEAD_PHONE = re.compile(r"[18][ .-]\(?\d{3}\)?[ .-]")
 _NANP_SHAPE = re.compile(r"\(?\d{3}\)?[ .-]?\d{3}[ .-]\d{4}")
 
 _PHONE_FIELD = (
@@ -98,9 +99,18 @@ _PHONE_FIELD = (
 )
 PHONE_FIELD = re.compile(_PHONE_FIELD, re.IGNORECASE)
 _PHONE_HINT = re.compile(r"phone|mobile|cell|tel|fax|msisdn")
+_LABELED_PHONE_BODY = (
+    r"(?:"
+    r"(?:(?:\+|00-?)?(?:\([0-9]{1,5}\)-?[0-9]{1,12}|[0-9]{1,5}(?:\([0-9]{1,5}\)-?[0-9]{1,12})?)(?:-(?:\([0-9]{1,5}\)|[0-9]{1,12})){1,6}"
+    r"|(?:\+|00\.?)?(?:\([0-9]{1,5}\)\.?[0-9]{1,12}|[0-9]{1,5})(?:\.(?:\([0-9]{1,5}\)|[0-9]{1,12})){1,6}"
+    r"|(?:\+|00 ?)?(?:\([0-9]{1,5}\)[0-9]{0,12}|[0-9]{1,5})(?: (?:\([0-9]{1,5}\)[0-9]{0,12}|[0-9]{1,12})){1,6}(?:-[0-9]{1,12}){0,5})"
+    r"(?:(?:[ \t]?(?:x|ext\.?)[ \t]?|;ext=)[0-9]{1,6})?(?![A-Za-z0-9_/:-]|\.[0-9])"
+    r"|\+?[0-9]{7,15}(?:(?:[ \t]?(?:x|ext\.?)[ \t]?|;ext=)[0-9]{1,6})?(?![A-Za-z0-9_-]|\.[0-9])"
+    r")"
+)
 LABELED_PHONE = re.compile(
-    rf"(?<![\w-]){_PHONE_FIELD}[ \t]*[:=][ \t]*"
-    r"""["'`]?([0-9]{7,15})(?![\w-]|\.\d)""",
+    rf"(?<![A-Za-z0-9_-]){_PHONE_FIELD}(?:[ \t]*[:=][ \t]*|://)"
+    rf"""["'`]?({_LABELED_PHONE_BODY})""",
     re.IGNORECASE,
 )
 _CARD_CONTEXT_BEFORE = re.compile(
@@ -127,6 +137,18 @@ NATIONAL_REGIONS = (
     "IN",
 )
 _LUHN_DOUBLE = (0, 2, 4, 6, 8, 1, 3, 5, 7, 9)
+# Dotted PANs use standard card group widths (4.4.4, 4.4.4.4, 4.4.4.4.3, 4.6.5, 4.6.4, 4.4.5),
+# excluding decimals, IP-like runs (1-3 digit octets), and dotted version strings.
+_CARD_DOTTED = re.compile(
+    r"(?<![\w.+-])"
+    r"(?:\d{4}\.\d{4}\.\d{4}(?:\.\d{4}\.\d{1,3}|\.\d{1,4}|\d?)|\d{4}\.\d{6}\.\d{4,5})"
+    r"(?![\w-]|\.\d)"
+)
+_CARD_DOTTED_ASCII = re.compile(
+    r"(?<![A-Za-z0-9_.+-])"
+    r"(?:[0-9]{4}\.[0-9]{4}\.[0-9]{4}(?:\.[0-9]{4}\.[0-9]{1,3}|\.[0-9]{1,4}|[0-9]?)|[0-9]{4}\.[0-9]{6}\.[0-9]{4,5})"
+    r"(?![A-Za-z0-9_-]|\.[0-9])"
+)
 _EMAIL_DOMAIN_CHARS = re.compile(r"[A-Za-z0-9.-]*")
 _EMAIL_UNICODE_DOMAIN_CHARS = re.compile(rf"[\w.{_MARKS}-]*")
 _DOC_BEFORE = re.compile(
@@ -147,6 +169,20 @@ def _has_doc_context(text: str, start: int, end: int) -> bool:
         _DOC_BEFORE.search(text, max(0, start - 48), start)
         or _DOC_AFTER.match(text, end, min(len(text), end + 48))
     )
+
+
+_NON_ZERO_DOTTED_SHAPES = frozenset(
+    {
+        (3, 3, 4),  # US 415.823.5025, IT mobile 347.123.4567, IN mobile 982.011.2345
+        (3, 3, 3),  # ES 612.345.678, PL 501.234.567
+        (3, 2, 2, 2),  # ES 612.34.56.78
+        (2, 3, 2, 2),  # ES 91.234.56.78, PL 22.123.45.67
+        (3, 2, 2, 3),  # IT mobile 347.12.34.567
+        (2, 5, 4),  # BR mobile 11.98765.4321
+        (2, 4, 4),  # BR landline 21.2345.6789
+    }
+)
+_NON_ZERO_DOTTED_REGIONS = frozenset({"ES", "IT", "PL", "BR", "IN"})
 
 
 def _build_region_length_index() -> dict[tuple[bool, int], tuple[str, ...]]:
@@ -413,8 +449,17 @@ def _collect(
                 if conf >= 0.9:
                     covered.append((s, e))
                 out.append((s, e, "CARD", conf, "luhn"))
+        if has_dot:
+            dotted_pat = _CARD_DOTTED_ASCII if is_ascii else _CARD_DOTTED
+            for m in dotted_pat.finditer(text):
+                s, e = m.span()
+                if conf := _card(m.group(), card_key, text, s, e, non_card_key):
+                    if conf >= 0.9:
+                        covered.append((s, e))
+                    out.append((s, e, "CARD", conf, "luhn"))
 
     phone_key = key_info.is_phone
+    merged_cov: tuple[tuple[int, int], ...] | list[tuple[int, int]] | None = None
     # PHONE regex requires either a phone separator/prefix (+, (, space, ., -) or a leading 0.
     if phone_key or (
         (not text.isdigit() or text[0] == "0")
@@ -427,9 +472,10 @@ def _collect(
             or "0" in text
         )
     ):
-        merged_cov = _merge_intervals(covered) if covered and not phone_key else ()
+        if covered and not phone_key:
+            merged_cov = _merge_intervals(covered)
         cov_i = 0
-        cov_n = len(merged_cov)
+        cov_n = len(merged_cov) if merged_cov else 0
         phone_pat = _PHONE_ASCII if is_ascii else PHONE
         for m in phone_pat.finditer(text):
             s, e = m.start(), m.end()
@@ -452,9 +498,22 @@ def _collect(
                 out.append((s, e, "PHONE", conf, "phonenumbers"))
 
     if (has_colon or "=" in text) and _PHONE_HINT.search(lower) is not None:
+        if covered and merged_cov is None:
+            merged_cov = _merge_intervals(covered)
+        cov_i = 0
+        cov_n = len(merged_cov) if merged_cov else 0
         for labeled in LABELED_PHONE.finditer(text):
+            start, end = labeled.span(1)
+            if cov_n:
+                while cov_i < cov_n and merged_cov[cov_i][1] <= start:
+                    cov_i += 1
+                if (
+                    cov_i < cov_n
+                    and merged_cov[cov_i][0] <= start
+                    and end <= merged_cov[cov_i][1]
+                ):
+                    continue
             if conf := _phone(labeled.group(1), True):
-                start, end = labeled.span(1)
                 out.append((start, end, "PHONE", conf, "phonenumbers"))
 
     if key and (phone_key or key_info.is_ssn or card_key):
@@ -616,9 +675,15 @@ def _card(
 
 
 def _phone(value: str, phone_key: bool) -> float:
-    if "x" in value or "ext" in value:
-        value = EXTENSION.sub("", value)
-    if _SINGLE_LEAD_DIGIT.match(value):
+    has_ext = False
+    if "x" in value or "X" in value:
+        stripped = EXTENSION.sub("", value)
+        if stripped != value:
+            has_ext = True
+            value = stripped
+    if _SINGLE_LEAD_DIGIT.match(value) and not (
+        phone_key and _SINGLE_LEAD_PHONE.match(value)
+    ):
         return 0.0  # ranges like 0-999999: national numbers open with 2+ digits
     is_digits = value.isdigit()
     digits = value if is_digits else DIGITS.sub("", value)
@@ -629,21 +694,44 @@ def _phone(value: str, phone_key: bool) -> float:
         return 0.0
     if value.startswith(("+", "00")):
         try:
-            number = parse("+" + value[2:] if value.startswith("00") else value, None)
+            number = parse(
+                "+" + value[2:].lstrip(" .-") if value.startswith("00") else value,
+                None,
+            )
         except NumberParseException:
             return 0.9 if phone_key else 0.0
         if is_valid_number(number):
             return 0.95
+        if phone_key:
+            return 0.9
         if is_possible_number(number):
             return 0.6
-        return 0.9 if phone_key else 0.0
+        return 0.0
     if phone_key:
         # Explicit phone columns accept 7-15 non-date digits, including trunkless national formats.
         return 0.9
     if is_digits and value[0] != "0":
         return 0.0  # bare digit runs are IDs, counts and timestamps; a trunk 0 marks a national number
+    dotted_non_zero = False
+    dotted_lens: tuple[int, ...] = ()
+    if not is_digits and not has_ext and "." in value:
+        parts = value.split(".")
+        if all(p.isdigit() for p in parts):
+            dotted_lens = tuple(len(p) for p in parts)
+            if digits[0] == "0":
+                if len(parts) >= 3 and not (
+                    2 <= dotted_lens[0] <= 5
+                    and all(2 <= ln <= 4 for ln in dotted_lens[1:])
+                ):
+                    return 0.0
+            else:
+                if len(parts) < 3 or dotted_lens not in _NON_ZERO_DOTTED_SHAPES:
+                    return 0.0  # decimals, CalVer, build numbers, and IP-like runs
+                dotted_non_zero = True
     us = None
-    if n_digits in (7, 10) or (n_digits == 11 and digits[0] == "1"):
+    if (n_digits in (7, 10) or (n_digits == 11 and digits[0] == "1")) and (
+        not dotted_non_zero or dotted_lens == (3, 3, 4)
+    ):
         try:
             us = parse(value, "US")
         except NumberParseException:
@@ -652,6 +740,8 @@ def _phone(value: str, phone_key: bool) -> float:
             return 0.9
     if digits[0] == "0" or not is_digits:
         for region in _REGIONS_BY_LEN.get((digits[0] == "0", n_digits), ()):
+            if dotted_non_zero and region not in _NON_ZERO_DOTTED_REGIONS:
+                continue
             try:
                 if is_valid_number(parse(value, region)):
                     return 0.85

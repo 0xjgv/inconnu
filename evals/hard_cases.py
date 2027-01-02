@@ -561,6 +561,381 @@ class HardGen:
                 tok = self.s(B62, 16)
                 self.add_sub(cat, "AWS_ACCESS_KEY_ID={v}", tok, "SECRET", "generic")
 
+    def dotted_phones(self, n: int) -> None:
+        cat = "pos:hard:dotted-phones"
+        us_areas = ("206", "212", "305", "312", "404", "415", "512", "617", "650")
+        for _ in range(n):
+            case = self.r.randrange(8)
+            if case == 0:
+                ac = self.r.choice(us_areas)
+                exch = (
+                    f"{self.r.randint(2, 9)}{self.r.choice('023456789')}"
+                    f"{self.r.randint(2, 9)}"
+                )
+                num = f"{ac}.{exch}.{self.r.randint(1000, 9999)}"
+                self.add_sub(cat, "Support desk {v} (US).", num, "PHONE")
+            elif case == 1:
+                p1 = self.r.choice((1, 2, 3, 4, 6, 7))
+                num = (
+                    f"0{p1}.{self.r.randint(10, 99)}.{self.r.randint(10, 99)}"
+                    f".{self.r.randint(10, 99)}.{self.r.randint(10, 99)}"
+                )
+                self.add_sub(cat, "Standard FR {v}.", num, "PHONE")
+            elif case == 2:
+                num = f"030.{self.r.randint(2000, 8999)}.{self.r.randint(1000, 9999)}"
+                self.add_sub(cat, "Berlin line {v}.", num, "PHONE")
+            elif case == 3:
+                num = f"030.{self.r.randint(20000000, 89999999)}"
+                self.add_sub(cat, "Berlin direct {v}.", num, "PHONE")
+            elif case == 4:
+                num = f"020.7946.{self.r.randint(1000, 9999)}"
+                self.add_sub(cat, "London line {v}.", num, "PHONE")
+            elif case == 5:
+                num = (
+                    f"044.{self.r.randint(200, 899)}.{self.r.randint(10, 99)}"
+                    f".{self.r.randint(10, 99)}"
+                )
+                self.add_sub(cat, "Zurich line {v}.", num, "PHONE")
+            elif case == 6:
+                num = self.r.choice(
+                    [
+                        f"030.{self.r.randint(20000000, 89999999)}",
+                        f"{self.r.randint(200, 899)}.{self.r.randint(1000, 9999)}",
+                        f"98201.{self.r.randint(10000, 99999)}",
+                    ]
+                )
+                label = self.r.choice(["phone: ", "tel:"])
+                self.add_sub(cat, f"Reach {label}{{v}} today.", num, "PHONE")
+            else:
+                num = self.r.choice(
+                    [
+                        f"347.{self.r.randint(100, 999)}.{self.r.randint(1000, 9999)}",
+                        f"612.{self.r.randint(100, 999)}.{self.r.randint(100, 999)}",
+                        f"11.9{self.r.randint(1000, 9999)}.{self.r.randint(1000, 9999)}",
+                    ]
+                )
+                self.add_sub(cat, "Regional mobile {v}.", num, "PHONE")
+
+    def decimals_and_calver(self, n: int) -> None:
+        cat = "neg:hard:decimals-and-calver"
+        for _ in range(n):
+            case = self.r.randrange(6)
+            if case == 0:
+                lat = f"{self.r.uniform(25.0, 59.9):.6f}"
+                self.add(cat, f"lat={lat}")
+            elif case == 1:
+                amt = f"{self.r.randint(10000, 99999)}.{self.r.randint(0, 99):02d}"
+                self.add(cat, amt, key="amount")
+            elif case == 2:
+                ms = f"{self.r.uniform(10.0, 999.9):.6f}"
+                self.add(cat, f"avg_latency_ms={ms}")
+            elif case == 3:
+                calver = (
+                    f"{self.r.randint(2020, 2027)}.{self.r.randint(1, 12):02d}"
+                    f".{self.r.randint(1, 28):02d}.{self.r.randint(100, 9999)}"
+                )
+                self.add(cat, f"release {calver}")
+            elif case == 4:
+                bld = (
+                    f"{self.r.randint(10, 99)}.{self.r.randint(1, 20)}"
+                    f".{self.r.randint(10, 99)}.{self.r.randint(1000, 9999)}"
+                )
+                self.add(cat, f"build {bld}")
+            else:
+                dotted_id = (
+                    f"{self.r.randint(300, 899)}.{self.r.randint(100, 999)}"
+                    f".{self.r.randint(100, 999)}.{self.r.randint(100, 999)}"
+                )
+                self.add(cat, f"partition {dotted_id}")
+
+    def people_with_tech_names(self, n: int) -> None:
+        cat = "pos:hard:people-with-tech-names"
+        pool = [
+            ("Spring Chen", "Assigned to {v} yesterday.", None),
+            ("Julia Navarro", "{v}", "name"),
+            ("Hazel Morales", "Reviewed by {v} on Monday.", None),
+            ("Robin Castillo", "{v} approved the request.", None),
+            ("Ruby Vargas", "Assigned to {v} yesterday.", None),
+            ("Ruby Lindqvist", "{v}", "name"),
+            ("Ruby Okafor", "Assigned to {v} yesterday.", None),
+            ("Ruby Moretti", "Contact {v} for details.", None),
+            ("Amber Sato", "Reviewed by {v} today.", None),
+            ("Amber Dubois", "{v}", "name"),
+            ("Crystal Murphy", "Assigned to {v} today.", None),
+            ("Crystal Jensen", "{v}", "name"),
+            ("Grace Silva", "Contact {v} for access.", None),
+            ("Grace Becker", "{v}", "name"),
+            ("Jade Hoffmann", "Reviewed by {v} today.", None),
+            ("Jade Wagner", "{v}", "name"),
+            ("Iris Fischer", "{v} submitted the report.", None),
+            ("Pearl Meyer", "{v}", "name"),
+            ("Rose Klein", "Assigned to {v} on Tuesday.", None),
+            ("Ivy Bauer", "{v}", "name"),
+            ("Travis Novak", "Reviewed by {v} today.", None),
+            ("Travis Kowalski", "{v}", "name"),
+            ("Maria Lindqvist", "Contact {v} for review.", None),
+            ("Maria Okafor", "{v}", "name"),
+            ("Alice Cloud", "Assigned to {v} yesterday.", None),
+            ("Mason Delgado", "{v}", "name"),
+            ("David Spring", "Reviewed by {v} today.", None),
+            ("Chase Herrera", "{v}", "name"),
+            ("Thomas Ruby", "Contact {v} for help.", None),
+            ("Claire Ruby", "{v}", "name"),
+            ("Hannah Swift", "{v} fixed the outage.", None),
+            ("Daniel Swift", "{v}", "name"),
+            ("Peter Rust", "Assigned to {v} today.", None),
+            ("Laura Rust", "{v}", "name"),
+            ("Grant Ortiz", "Reviewed by {v} today.", None),
+            ("Reed Mendoza", "{v}", "name"),
+            ("David Edge", "{v} merged the PR.", None),
+            ("Cole Vargas", "{v}", "name"),
+            ("Claire Beam", "Contact {v} today.", None),
+            ("Samuel Beam", "{v}", "name"),
+            ("Sarah Boot", "{v} reported the bug.", None),
+            ("Wade Medina", "{v}", "name"),
+            ("Martin Kafka", "Reviewed by {v} today.", None),
+            ("JoAnn Okafor", "{v}", "name"),
+            ("John Docker", "Assigned to {v} today.", None),
+            ("Priya Docker", "{v}", "name"),
+            ("Elena Spark", "{v} confirmed the fix.", None),
+            ("Lucas Spark", "{v}", "name"),
+            ("Rachel Link", "Contact {v} for access.", None),
+            ("Robert Jenkins", "{v}", "name"),
+            ("JoAnn Smith", "{v}", "name"),
+            ("MaryAnn Jones", "{v}", "name"),
+            ("Robert VanDyke", "{v}", "name"),
+            ("Ella FitzGerald", "{v}", "name"),
+            ("Pierre DuBois", "{v}", "name"),
+            ("RuthAnn Miller", "{v}", "name"),
+            ("Anna VonTrapp", "{v}", "name"),
+            ("Will Branch", "{v}", "name"),
+            ("Mark Cloud", "{v}", None),
+            ("Page Branch", "{v}", None),
+        ]
+        for i in range(n):
+            name, tmpl, key = pool[i % len(pool)]
+            self.add_sub(cat, tmpl, name, "PERSON", key=key)
+
+    def unseen_tech_products(self, n: int) -> None:
+        cat = "neg:hard:unseen-tech-products"
+        # Shares no string with existing evals/ or with any wordlist added in person.py.
+        pool = [
+            ("JetBrains PyCharm", "name"),
+            ("WebStorm PhpStorm", "name"),
+            ("TeamCity YouTrack", "name"),
+            ("OpenShift Kubelet", "name"),
+            ("TailScale Headscale", "name"),
+            ("RedPanda Debezium", "name"),
+            ("FluentBit Cribl", "name"),
+            ("CertManager Velero", "name"),
+            ("AlertManager Thanos", "name"),
+            ("PineCone Qdrant", "name"),
+            ("MeiliSearch TypeSense", "name"),
+            ("TimescaleDB Hypertable", "name"),
+            ("CockroachDB Raft", "name"),
+            ("YugabyteDB Spanner", "name"),
+            ("SurrealDB SurrealQL", "name"),
+            ("InfluxDB Telegraf", "name"),
+            ("PocketBase AppWrite", "name"),
+            ("LaunchDarkly Statsig", "name"),
+            ("PagerDuty OpsGenie", "name"),
+            ("NewRelic DynaTrace", "name"),
+            ("AppDynamics Honeycomb", "name"),
+            ("ChronoSphere VictoriaMetrics", "name"),
+            ("CodeBuild CodeDeploy", "name"),
+            ("StepFunctions EventBridge", "name"),
+            ("SageMaker QuickSight", "name"),
+            ("CloudFront CloudTrail", "name"),
+            ("ElastiCache AppRunner", "name"),
+            ("LightSail Route53", "name"),
+            ("PostHog RudderStack", "name"),
+            ("AirByte FiveTran", "name"),
+            ("LangGraph LlamaIndex", "name"),
+            ("ChromaDB Weaviate", "name"),
+            ("BentoML RayServe", "name"),
+            ("ClearML Kubeflow", "name"),
+            ("BullMQ Taskiq", "name"),
+            ("ZeroMQ ActiveMQ", "name"),
+            ("SeaweedFS JuiceFS", "name"),
+            ("GlusterFS CephFS", "name"),
+            ("DuckDB LibSQL", "name"),
+            ("TypeORM MikroORM", "name"),
+            ("SqlAlchemy SqlModel", "name"),
+            ("SolidStart LiveView", "name"),
+            ("KeyCloak WorkOS", "name"),
+            ("WireGuard ZeroTier", "name"),
+            ("Kestrel Aggregator", "name"),
+            ("Zephyr Serializer", "name"),
+            ("Boreal Telemetry", "name"),
+            ("Vortex Allocator", "name"),
+            ("Cobalt Emulator", "name"),
+            ("Osprey Simulator", "name"),
+            ("Tundra Tokenizer", "name"),
+            ("Mirage Classifier", "name"),
+            ("Cinder Coordinator", "name"),
+            ("Raptor Replicator", "name"),
+            ("Using Victor Engines in prod.", None),
+            ("Using Arthur Pipelines today.", None),
+            ("Using Felix Gateways here.", None),
+            ("Using Oscar Clusters daily.", None),
+            ("Using Oliver Reports weekly.", None),
+            ("Using Elena Templates here.", None),
+        ]
+        for i in range(n):
+            text, key = pool[i % len(pool)]
+            self.add(cat, text, key=key)
+
+    def unseen_non_english_names(self, n: int) -> None:
+        cat = "pos:hard:unseen-non-english-names"
+        # 10 synthetic positives per script (Chinese, Japanese, Korean, Cyrillic, Arabic, Greek);
+        # shares no string with existing evals/ or with added surname/given-name lists in person.py.
+        pool = [
+            # Chinese (surnames 裴 晏 倪 岑 祁 缪 鲍 靳 闵 狄 — none in _ZH_SURNAMES)
+            ("裴志恒", "姓名：{v}", None),
+            ("晏书瑶", "联系人：{v}，请回复。", None),
+            ("倪景行", "负责人：{v}", None),
+            ("岑明远", "请通知{v}先生。", None),
+            ("祁婉清", "联系{v}女士确认。", None),
+            ("缪俊杰", "{v}先生已审阅变更。", None),
+            ("鲍思远", "{v}", "full_name"),
+            ("靳文博", "{v}", "assignee"),
+            ("闵建华", "{v}提交了方案。", None),
+            ("狄晓峰", "{v}确认了排期。", None),
+            # Japanese (surnames 黒田 白石 吉川 杉本 平野 大野 横山 松井 野口 菊池 — none in _JA_SURNAMES)
+            ("黒田美咲", "会議で{v}様に確認しました。", None),
+            ("柴田誠", "担当者：{v}が確認しました。", None),
+            ("吉川健太", "{v}さんがレビューを完了しました。", None),
+            ("杉本由美", "氏名：{v}", None),
+            ("平野翔太", "申請者：{v}", None),
+            ("大野陽子", "{v}氏に資料を送付しました。", None),
+            ("横山太郎", "{v}先生に相談しました。", None),
+            ("松井直樹", "{v}", "full_name"),
+            ("野口彩花", "{v}", "assignee"),
+            ("菊池健一", "{v}が障害を修正しました。", None),
+            # Korean (surnames 변 엄 도 공 석 표 진 채 원 방 — none in _KO_SURNAMES)
+            ("변현우", "{v}님이 코드를 확인했습니다.", None),
+            ("엄지혜", "이름: {v}", None),
+            ("도준서", "{v} 씨가 배포를 승인했습니다.", None),
+            ("공도윤", "담당자: {v}", None),
+            ("석서연", "작성자: {v}", None),
+            ("표지민", "{v}선생님께 전달했습니다.", None),
+            ("진태양", "{v}박사님이 문서를 검토했습니다.", None),
+            ("채유진", "{v}", "full_name"),
+            ("원하늘", "{v}", "assignee"),
+            ("방민재", "{v}가 패치를 승인했습니다.", None),
+            # Cyrillic (no surname list added)
+            ("Александр Сергеевич Волков", "{v} согласовал релиз.", None),
+            ("Ольга Дмитриевна Кузнецова", "Отчёт подготовила {v}.", None),
+            ("Волков Сергей Николаевич", "{v} утвердил план.", None),
+            ("Максим Соколов", "г-н {v} прислал ответ.", None),
+            ("Татьяна Орлова", "д-р {v} провела проверку.", None),
+            ("Сергей Морозов", "Имя: {v}", None),
+            ("Наталья Лебедева", "Автор: {v}", None),
+            ("Дмитрий Новиков", "{v} одобрил запрос.", None),
+            ("Екатерина Фёдорова", "{v} закрыла задачу.", None),
+            ("Артём Зайцев", "{v} отправил отчёт.", None),
+            # Arabic (given names بلال أنس معاذ صهيب مروان جواد روان لينا دانة تسنيم — none in _AR_GIVEN_NAMES)
+            ("بلال الدوسري", "السيد {v} راجع الطلب.", None),
+            ("أنس العتيبي", "الدكتور {v} في الاجتماع.", None),
+            ("معاذ القحطاني", "المهندس {v} أرسل التقرير.", None),
+            ("لينا الحسن", "السيدة {v} وافقت على الخطة.", None),
+            ("مروان الشمري", "الاسم: {v}", None),
+            ("روان عبد الرحمن", "المسؤول: {v}", None),
+            ("صهيب الغامدي", "المراجع: {v}", None),
+            ("جواد المطيري", "{v}", "full_name"),
+            ("دانة الزهراني", "{v}", "assignee"),
+            ("تسنيم الحربي", "{v} اعتمدت التحديث.", None),
+            # Greek (no surname list added)
+            ("Νίκος Κωνσταντίνου", "κ. {v} έστειλε την απάντηση.", None),
+            ("Ελένη Γεωργίου", "Δρ. {v} επιβεβαίωσε το αίτημα.", None),
+            ("Μαρία Αλεξίου", "κα. {v} υπέγραψε το έγγραφο.", None),
+            ("Κώστας Δημητρίου", "Όνομα: {v}", None),
+            ("Σοφία Αντωνίου", "Υπεύθυνος: {v}", None),
+            ("Δημήτρης Βασιλείου", "{v}", "name"),
+            ("Γιάννης Παυλίδης", "{v}", "full_name"),
+            ("Ανδρέας Νικολάου", "{v} ενέκρινε την αλλαγή.", None),
+            ("Κατερίνα Ιωάννου", "{v} έλεγξε τον κώδικα.", None),
+            ("Πέτρος Χριστοδούλου", "{v} διόρθωσε το σφάλμα.", None),
+        ]
+        for i in range(n):
+            name, tmpl, key = pool[i % len(pool)]
+            self.add_sub(cat, tmpl, name, "PERSON", key=key)
+
+    def non_english_near_misses(self, n: int) -> None:
+        cat = "neg:hard:non-english-near-misses"
+        # 10 ordinary sentences per script (Chinese, Japanese, Korean, Cyrillic, Arabic, Greek):
+        # surname chars in common words, place names, products, headlines, institutional prose.
+        pool = [
+            # Chinese (10)
+            "我很高兴收到今天的更新通知。",
+            "这个方法解决了高并发延迟问题。",
+            "白色的外墙在阳光下很醒目。",
+            "古代王国关闭了北部贸易通道。",
+            "白名单更新了访问控制规则。",
+            "方案提交了最终评审版本。",
+            "程序修复了内存泄漏隐患。",
+            "北京市朝阳区今天天气晴朗。",
+            "阿里云服务发布了新版文档。",
+            "这位先生是我们长期合作方。",
+            # Japanese (10)
+            "高速道路が本日午前に開通しました。",
+            "担当者様へのご案内をお送りします。",
+            "お客様各位、定期メンテナンスのお知らせ。",
+            "東京都渋谷区の新しい拠点へ移転しました。",
+            "楽天クラウドの新機能が公開されました。",
+            "お疲れ様でした、また明日お願いします。",
+            "営業部長様への報告はすでに完了しました。",
+            "日本の四半期成長率が発表されました。",
+            "大阪府大阪市で技術会議が開催されます。",
+            "関係各位様へ会議資料を共有しました。",
+            # Korean (10)
+            "김치가 아주 맛있게 익었습니다.",
+            "이것은 내부 시스템 점검 메시지입니다.",
+            "정보가 자동으로 최신 상태로 업데이트되었습니다.",
+            "정부가 신규 데이터 보호 정책을 발표했습니다.",
+            "이메일이 정상적으로 발송되었습니다.",
+            "박물관에서 특별 기획 전시가 열립니다.",
+            "서울특별시 강남구 날씨가 맑습니다.",
+            "고객님, 문의해 주셔서 감사합니다.",
+            "담당자님 확인 부탁드립니다.",
+            "네이버 클라우드가 신규 리전을 열었습니다.",
+            # Cyrillic (10)
+            "Санкт-Петербург и Казань связаны прямым рейсом.",
+            "Правительство одобрило новый закон о связи.",
+            "Центральный Банк обновил ключевую ставку.",
+            "Яндекс Облако представило новый сервис хранения.",
+            "Российская Федерация утвердила план развития.",
+            "Министерство Финансов опубликовало квартальный отчёт.",
+            "Государственный Совет утвердил новый бюджет.",
+            "Новости технологий вышли сегодня утром.",
+            "Новосибирск принял ежегодный форум разработчиков.",
+            "Газета опубликовала обзор облачных технологий.",
+            # Arabic (10)
+            "المملكة العربية السعودية أعلنت الخطة السنوية.",
+            "شركة التقنية الحديثة أطلقت الإصدار الجديد.",
+            "وزارة المالية أعلنت الميزانية العامة للدولة.",
+            "الرياض مدينة كبيرة ومتطورة في المنطقة.",
+            "تقرير الأداء الشهري جاهز للمراجعة الفنية.",
+            "الحوسبة السحابية توفر مرونة عالية للأنظمة.",
+            "البنك المركزي حدث أسعار الفائدة اليوم.",
+            "مدينة دبي تستضيف مؤتمر أمن المعلومات.",
+            "مجلس الإدارة ناقش التوسع في الأسواق الجديدة.",
+            "نظام المراقبة سجل ارتفاعا في حركة البيانات.",
+            # Greek (10)
+            "Η Ελληνική Δημοκρατία ενέκρινε το νέο σχέδιο.",
+            "Η Τράπεζα Ελλάδος δημοσίευσε την ετήσια έκθεση.",
+            "Η Αθήνα και η Θεσσαλονίκη έχουν σήμερα ηλιοφάνεια.",
+            "Το Υπουργείο Οικονομικών ανακοίνωσε τα νέα μέτρα.",
+            "Η Ευρωπαϊκή Ένωση ενημέρωσε τον κανονισμό.",
+            "Ο Δήμος Αθηναίων ολοκλήρωσε τα έργα υποδομής.",
+            "Το Εθνικό Πανεπιστήμιο δημοσίευσε τη μελέτη.",
+            "Η εταιρεία λογισμικού κυκλοφόρησε νέα έκδοση.",
+            "Το σύστημα παρακολούθησης λειτουργεί κανονικά.",
+            "Οι ειδήσεις της ημέρας μεταδόθηκαν ζωντανά.",
+        ]
+        for i in range(n):
+            self.add(cat, pool[i % len(pool)])
+
 
 def build(seed: int = 1, per_category: int = 60) -> list[dict]:
     g = HardGen(seed)
@@ -585,6 +960,12 @@ def build(seed: int = 1, per_category: int = 60) -> list[dict]:
     g.unicode_emails(per_category)
     g.unicode_spaced_cards(per_category)
     g.labeled_values(per_category)
+    g.dotted_phones(per_category)
+    g.decimals_and_calver(per_category)
+    g.people_with_tech_names(per_category)
+    g.unseen_tech_products(per_category)
+    g.unseen_non_english_names(per_category)
+    g.non_english_near_misses(per_category)
     return g.records
 
 
